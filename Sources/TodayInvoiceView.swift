@@ -9,6 +9,7 @@ struct TodayInvoiceView: View {
     @State private var detail: InvoiceDetail?
     @State private var showEdit = false
     @State private var savedNote: String?
+    @State private var justUnheld = false
     @State private var error: String?
     @State private var loading = true
     @State private var share: ShareItem?
@@ -39,6 +40,8 @@ struct TodayInvoiceView: View {
                     SkeletonCard(lines: 4)
                 } else if let detail = detail {
                     headerCard(detail)
+                    if detail.held { heldCard(detail) }
+                    if justUnheld { unheldCard }
                     if detail.changedAfterPrint { reprintCard(detail) }
                     if !detail.review.isEmpty { reviewCard(detail) }
                     itemsCard(detail)
@@ -142,6 +145,93 @@ struct TodayInvoiceView: View {
                     Banner(kind: .warn, text: "ملف الـ PDF مش موجود على الكمبيوتر، والفاتورة متسجلة في يوم التحويل بس.")
                         .padding(.top, 3)
                 }
+            }
+        }
+    }
+
+    private func heldCard(_ detail: InvoiceDetail) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.bad)
+                    Text("محتجزة، مش هتتطبع")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundColor(Theme.bad)
+                    Spacer(minLength: 0)
+                }
+                Text("فيها سطر «مبيعات غير مشفّرة». بدّله بصنف حقيقي أو امسحه، والحجز هيتشال لوحده.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.ink.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(detail.heldLines) { line in
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "circle.fill")
+                            .font(.system(size: 4))
+                            .foregroundColor(Theme.bad)
+                            .padding(.top, 6)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line.name)
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(Theme.ink)
+                                .lineLimit(2)
+                            if !line.detailText.isEmpty {
+                                Text(line.detailText)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(Theme.muted)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+                Button {
+                    Haptic.tap()
+                    showEdit = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "square.and.pencil")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("عدّلها")
+                    }
+                }
+                .buttonStyle(SoftButtonStyle(height: 44))
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .stroke(Theme.bad.opacity(0.4), lineWidth: 1.5)
+        )
+    }
+
+    private var unheldCard: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.open.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.good)
+                    Text("اتشالت الحجز، بقت جاهزة للطباعة")
+                        .font(.system(size: 13.5, weight: .heavy))
+                        .foregroundColor(Theme.good)
+                    Spacer(minLength: 0)
+                }
+                Button {
+                    Task { await reprint() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if busy {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: Theme.ink))
+                        } else {
+                            Image(systemName: "printer.fill")
+                                .font(.system(size: 13, weight: .bold))
+                        }
+                        Text("اطبعها دلوقتي (A4)")
+                    }
+                }
+                .buttonStyle(SoftButtonStyle(height: 44))
+                .disabled(busy)
             }
         }
     }
@@ -322,11 +412,15 @@ struct TodayInvoiceView: View {
     }
 
     private func handleSaved(_ updated: InvoiceDetail) {
+        let wasHeld = detail?.held ?? false
         detail = updated
         note = nil
-        savedNote = updated.changedAfterPrint
-            ? "اتحفظ التعديل. الفاتورة دي اتطبعّت قبل التعديل، اطبعها تاني لو محتاج."
-            : "اتحفظ التعديل."
+        justUnheld = wasHeld && !updated.held
+        savedNote = justUnheld
+            ? "اتحفظ التعديل، والحجز اتشال."
+            : (updated.changedAfterPrint
+               ? "اتحفظ التعديل. الفاتورة دي اتطبعّت قبل التعديل، اطبعها تاني لو محتاج."
+               : "اتحفظ التعديل.")
         Task {
             if let api = session.api {
                 await today.load(api: api, quiet: true)
@@ -344,6 +438,7 @@ struct TodayInvoiceView: View {
             noteKind = .ok
             note = message
             Haptic.success()
+            justUnheld = false
             if let fresh = try? await api.invoiceDetail(number) {
                 detail = fresh
             }

@@ -28,6 +28,15 @@ final class Session: ObservableObject {
     @Published private(set) var lastCode = ""
     @Published var error: String?
 
+    enum ConnectError: Equatable {
+        case none
+        case network      // الكمبيوتر مردش
+        case auth         // الكمبيوتر رد والكود مرفوض
+        case other
+    }
+
+    @Published private(set) var errorKind: ConnectError = .none
+
     init() {
         load()
     }
@@ -84,28 +93,56 @@ final class Session: ObservableObject {
             return false
         }
         connecting = true
-        if !silent { error = nil }
-        let probe = ApiClient(base: base, token: token, requestTimeout: 12, resourceTimeout: 25)
-        do {
-            _ = try await probe.memos(query: "", company: "", limit: 1)   // أول طلب بيكشف الكود الغلط
-            let info = (try? await probe.ping()) ?? ServerInfo()
-            let client = ApiClient(base: base, token: token)
-            api = client
-            connected = true
+        if !silent {
             error = nil
-            lastAddress = base
-            lastCode = token
-            apply(info)
-            remember(SavedServer(base: base, token: token, name: info.pharmacy))
-            connecting = false
-            return true
+            errorKind = .none
+        }
+        let probe = ApiClient(base: base, token: token, requestTimeout: 12, resourceTimeout: 25)
+
+        // 1) الكمبيوتر بيرد؟ (/api/ping من غير كود)
+        let info: ServerInfo
+        do {
+            info = try await probe.ping()
         } catch {
             let text = message(for: error)
-            self.error = text
-            if silent { self.lastAddress = base; self.lastCode = token }
             connecting = false
+            if !silent {
+                self.error = text
+                self.errorKind = .network
+            }
+            if silent {
+                self.lastAddress = base
+                self.lastCode = token
+            }
             return false
         }
+
+        // 2) الكود مقبول؟ (السجل مش محتاج Fly، فبيشتغل على كمبيوتر مفيهوش قاعدة بيانات)
+        do {
+            _ = try await probe.history(limit: 1)
+        } catch let apiError as ApiError where apiError.isUnauthorized || apiError.isThrottled {
+            connecting = false
+            let text = apiError.message.isEmpty ? "كود الدخول غلط أو ناقص" : apiError.message
+            if !silent {
+                self.error = text
+                self.errorKind = .auth
+            }
+            return false
+        } catch {
+            // السيرفر رد بس الطلب ده فشل: مش مشكلة كود دخول، نكمّل عادي
+        }
+
+        // 3) تمام: متصل
+        api = ApiClient(base: base, token: token)
+        connected = true
+        error = nil
+        errorKind = .none
+        lastAddress = base
+        lastCode = token
+        apply(info)
+        remember(SavedServer(base: base, token: token, name: info.pharmacy))
+        connecting = false
+        return true
     }
 
     func disconnect() {
@@ -135,6 +172,8 @@ final class Session: ObservableObject {
         if apiError.isUnauthorized {
             connected = false
             self.api = nil
+            errorKind = .auth
+            self.error = apiError.message.isEmpty ? "كود الدخول غلط أو ناقص" : apiError.message
         }
         return apiError.message.isEmpty ? "حصل خطأ. جرّب تاني." : apiError.message
     }

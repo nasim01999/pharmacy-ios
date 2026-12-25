@@ -28,6 +28,7 @@ struct EditInvoiceView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 11) {
+                if original.held { heldNote }
                 if original.printed { printedNote }
                 if let errorText = errorText {
                     Banner(kind: .bad, text: errorText)
@@ -70,6 +71,50 @@ struct EditInvoiceView: View {
     }
 
     // MARK: - الأجزاء
+
+    private var heldNote: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.bad)
+                    Text("الفاتورة دي محتجزة")
+                        .font(.system(size: 13.5, weight: .heavy))
+                        .foregroundColor(Theme.bad)
+                    Spacer(minLength: 0)
+                }
+                Text("فيها سطر «مبيعات غير مشفّرة» ومش هتتطبع. بدّله بصنف حقيقي أو امسحه، والحجز هيتشال لما تحفظ.")
+                    .font(.system(size: 12))
+                    .foregroundColor(Theme.ink.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(original.heldLines) { line in
+                    HStack(alignment: .top, spacing: 6) {
+                        Image(systemName: "circle.fill")
+                            .font(.system(size: 4))
+                            .foregroundColor(Theme.bad)
+                            .padding(.top, 6)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(line.name)
+                                .font(.system(size: 12.5, weight: .bold))
+                                .foregroundColor(Theme.ink)
+                                .lineLimit(2)
+                            if !line.detailText.isEmpty {
+                                Text(line.detailText)
+                                    .font(.system(size: 11))
+                                    .foregroundColor(Theme.muted)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                }
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .stroke(Theme.bad.opacity(0.4), lineWidth: 1.5)
+        )
+    }
 
     private var printedNote: some View {
         Banner(kind: .warn, text: printedNoteText)
@@ -333,7 +378,11 @@ struct EditInvoiceView: View {
         } catch let apiError as ApiError {
             saving = false
             problems = apiError.fields
-            errorText = apiError.message.isEmpty ? "مش قادر أحفظ التعديل" : apiError.message
+            if apiError.code == "not_found" {
+                errorText = "التعديل محتاج نسخة أحدث من البرنامج على الكمبيوتر (1.0.39 أو أحدث)."
+            } else {
+                errorText = apiError.message.isEmpty ? "مش قادر أحفظ التعديل" : apiError.message
+            }
             Haptic.error()
         } catch {
             saving = false

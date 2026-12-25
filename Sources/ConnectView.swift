@@ -17,7 +17,18 @@ struct ConnectView: View {
                 header
                 connectCard
                 if let error = session.error, !error.isEmpty {
-                    Banner(kind: .bad, text: error)
+                    VStack(spacing: 6) {
+                        Banner(kind: .bad, text: error)
+                        if !hintForError.isEmpty {
+                            Text(hintForError)
+                                .font(.system(size: 12))
+                                .foregroundColor(Theme.muted)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 4)
+                        }
+                    }
                 }
                 scanButton
                 if !session.saved.isEmpty { savedCard }
@@ -204,6 +215,18 @@ struct ConnectView: View {
         }
     }
 
+    /// كل حالة ليها نص مختلف: الكمبيوتر مردش / الكود مرفوض / حاجة تانية
+    private var hintForError: String {
+        switch session.errorKind {
+        case .network:
+            return "الكمبيوتر مردش خالص. اتأكد إنك على نفس الواي فاي، وإن البرنامج مفتوح وسيرفر الموبايل متشغّل."
+        case .auth:
+            return "الكمبيوتر رد، بس الكود مش مقبول. الكود هو اللي في نافذة «الموبايل» جوه البرنامج، أو امسح الـ QR من جديد."
+        default:
+            return ""
+        }
+    }
+
     private func handleScan(_ text: String) {
         showScanner = false
         let parsed = Format.parseQR(text)
@@ -227,6 +250,7 @@ struct ConnectView: View {
             Haptic.success()
         } else {
             Haptic.error()
+            if session.errorKind == .auth { focus = .code }
         }
     }
 }

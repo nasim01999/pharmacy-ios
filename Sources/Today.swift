@@ -90,6 +90,7 @@ struct TodayInvoice: Identifiable {
     var printedAt = ""
     var editedAt = ""
     var changedAfterPrint = false
+    var held = false
 
     var id: Int { number }
 
@@ -111,6 +112,7 @@ struct TodayInvoice: Identifiable {
         printedAt = jStr(json["printed_at"])
         editedAt = jStr(json["edited_at"])
         changedAfterPrint = jBool(json["changed_after_print"])
+        held = jBool(json["held"])
     }
 
     /// «اتطبع 18:22» أو «اتطبع» لو الوقت مش موجود
@@ -215,6 +217,8 @@ struct TodayData {
     }
 
     var reviewCount: Int { review.count }
+
+    var heldCount: Int { invoices.filter { $0.held }.count }
 }
 
 // MARK: - تعديل الفاتورة
@@ -331,6 +335,8 @@ struct InvoiceDetail {
     var printedAt = ""
     var editedAt = ""
     var changedAfterPrint = false
+    var held = false
+    var heldLines: [HeldLine] = []
     var edits: [String] = []
     var itemsCount = 0
     var review: [ReviewField] = []
@@ -360,6 +366,8 @@ struct InvoiceDetail {
         printedAt = jStr(value("printed_at"))
         editedAt = jStr(value("edited_at"))
         changedAfterPrint = jBool(value("changed_after_print"))
+        held = jBool(value("held"))
+        heldLines = jArr(value("held_lines")).map { HeldLine(json: $0) }
         edits = jStrList(value("edits"))
         itemsCount = jInt(value("items_count"))
         if let flag = value("exists") as? NSNumber { exists = flag.boolValue }
@@ -388,9 +396,11 @@ struct PrintResult: Identifiable {
     var size = ""
     var sheets = 0
     var message = ""
+    var held: [Int] = []
 
     init(json: [String: Any] = [:]) {
         numbers = jIntList(json["numbers"])
+        held = jArr(json["held"]).map { jInt(jObj($0)["number"]) }.filter { $0 > 0 }
         printed = jInt(json["printed"])
         if printed == 0 { printed = numbers.count }
         missing = jIntList(json["missing"])
@@ -474,9 +484,17 @@ final class TodayStore: ObservableObject {
             selected = selected.intersection(numbers)
         } catch {
             if Task.isCancelled { return }
-            let text = (error as? ApiError)?.message ?? "مش قادر أجيب فواتير النهاردة"
-            state = .failed(text)
+            state = .failed(message(for: error))
         }
+    }
+
+    /// رسالة مفهومة: المسار مش موجود يعني البرنامج على الكمبيوتر قديم
+    func message(for error: Error) -> String {
+        guard let apiError = error as? ApiError else { return "مش قادر أجيب فواتير النهاردة" }
+        if apiError.code == "not_found" || (apiError.status == 404 && apiError.code.isEmpty) {
+            return "شاشة اليوم محتاجة نسخة أحدث من البرنامج على الكمبيوتر (1.0.39 أو أحدث). حدّث البرنامج، وبعدين اعمل تحديث هنا."
+        }
+        return apiError.message.isEmpty ? "مش قادر أجيب فواتير النهاردة" : apiError.message
     }
 
     var visibleInvoices: [TodayInvoice] {
@@ -490,9 +508,14 @@ final class TodayStore: ObservableObject {
         return !visible.isEmpty && visible.allSatisfy { selected.contains($0.number) }
     }
 
-    /// اللي محتاج طباعة: ماتطبعش، أو اتطبع وبعدين اتعدّل (الورقة بقت قديمة)
+    /// اللي محتاج طباعة: ماتطبعش، أو اتطبع وبعدين اتعدّل (الورقة بقت قديمة).
+    /// المحتجز مستثنى، لأنه مش هيتطبع غير لما يتعدّل.
     var unprintedVisible: [TodayInvoice] {
-        visibleInvoices.filter { !$0.printed || $0.changedAfterPrint }
+        visibleInvoices.filter { !$0.held && (!$0.printed || $0.changedAfterPrint) }
+    }
+
+    var heldCount: Int {
+        visibleInvoices.filter { $0.held }.count
     }
 
     var unprintedVisibleCount: Int { unprintedVisible.count }
@@ -517,11 +540,12 @@ final class TodayStore: ObservableObject {
     }
 
     func toggle(_ number: Int) {
+        if let invoice = visibleInvoices.first(where: { $0.number == number }), invoice.held { return }
         if selected.contains(number) { selected.remove(number) } else { selected.insert(number) }
     }
 
     func setAllVisible(_ on: Bool) {
-        for invoice in visibleInvoices {
+        for invoice in visibleInvoices where !invoice.held {
             if on { selected.insert(invoice.number) } else { selected.remove(invoice.number) }
         }
     }
@@ -540,8 +564,20 @@ final class TodayStore: ObservableObject {
             let outcome = try await api.printInvoices(numbers, size: size)
             result = outcome
             await load(api: api, quiet: true)
-        } catch {
-            printError = (error as? ApiError)?.message ?? "الطباعة فشلت"
+        } catch let apiError as ApiError {
+            if apiError.code == "invoice_held" {
+                let partial = PrintResult(json: apiError.payload)
+                if partial.printed > 0 || !partial.numbers.isEmpty {
+                    result = partial
+                } else {
+                    let numbers = partial.held
+                    printError = numbers.isEmpty
+                        ? "فيه فواتير محتجزة مش هتتطبع. افتحها وعدّل السطر المشفّر الأول."
+                        : "مش هتتطبع، محتجزة: " + numbers.map { "#\($0)" }.joined(separator: " · ")
+                }
+            } else {
+                printError = apiError.message.isEmpty ? "الطباعة فشلت" : apiError.message
+            }
         }
         printing = false
     }

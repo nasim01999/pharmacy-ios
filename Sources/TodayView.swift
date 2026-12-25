@@ -151,6 +151,17 @@ struct TodayView: View {
                         .padding(.horizontal, 12)
                     metric(value: "\(Format.money(data.total)) ج", title: "الإجمالي")
                 }
+                if data.heldCount > 0 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("\(data.heldCount) فاتورة محتجزة محتاجة تعديل قبل الطباعة")
+                            .font(.system(size: 12, weight: .bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundColor(Theme.bad)
+                }
                 if !data.printer.isEmpty {
                     HStack(spacing: 5) {
                         Image(systemName: "printer")
@@ -506,6 +517,8 @@ struct TodayInvoiceRow: View {
                     CheckBox(on: selected)
                 }
                 .buttonStyle(.plain)
+                .disabled(invoice.held)
+                .opacity(invoice.held ? 0.3 : 1)
 
                 NavigationLink(value: invoice.number) {
                     VStack(alignment: .leading, spacing: 5) {
@@ -528,7 +541,9 @@ struct TodayInvoiceRow: View {
                                 .foregroundColor(invoice.patient.isEmpty || invoice.printed ? Theme.muted : Theme.ink)
                                 .lineLimit(1)
                             if !invoice.review.isEmpty { Tag(text: "راجع") }
-                            if invoice.printed && invoice.changedAfterPrint {
+                            if invoice.held {
+                                Tag(text: "محتجز", color: Theme.bad)
+                            } else if invoice.printed && invoice.changedAfterPrint {
                                 Tag(text: "اتطبع · اتعدّلت", color: Theme.warn)
                             } else if invoice.printed {
                                 Tag(text: invoice.printedTag, color: Theme.good)
@@ -591,6 +606,9 @@ struct PrintResultView: View {
 
                     if !result.missing.isEmpty {
                         Banner(kind: .bad, text: "مش موجودة على الكمبيوتر: \(numbersText(result.missing))")
+                    }
+                    if !result.held.isEmpty {
+                        Banner(kind: .warn, text: "محتاجة تعديل (محتجزة) وماتطبعتش: \(numbersText(result.held))")
                     }
                     if !result.review.isEmpty {
                         Banner(kind: .warn, text: "محتاجة مراجعة قبل الطباعة: \(numbersText(result.review))")

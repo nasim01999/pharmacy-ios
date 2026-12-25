@@ -4,6 +4,7 @@ enum Route: Hashable {
     case ticket(Int)
     case edit(Int)
     case done(Int)
+    case invoice(Int)      // فاتورة من شاشة اليوم (من نتيجة التحويل الجماعي)
 }
 
 final class Router: ObservableObject {
@@ -73,6 +74,8 @@ struct MainTabs: View {
                             GeneralEditView(ticketID: id)
                         case .done(let number):
                             DoneView(number: number)
+                        case .invoice(let number):
+                            TodayInvoiceView(number: number)
                         }
                     }
             }

@@ -4,15 +4,27 @@ struct MemosView: View {
     @EnvironmentObject var session: Session
     @EnvironmentObject var store: InvoicesStore
     @EnvironmentObject var router: Router
+    @EnvironmentObject var today: TodayStore
 
     @State private var search = ""
     @State private var showSettings = false
     @State private var debounce: Task<Void, Never>?
 
+    // تحديد مجموعة مذكرات وتحويلها وطبعها مرة واحدة
+    @State private var selecting = false
+    @State private var picked: Set<Int> = []
+    @State private var batchSize = "A5_ON_A4"
+    @State private var running = false
+    @State private var batchError: String?
+    @State private var outcome: BatchOutcome?
+
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
                 expiryBanner
+                if let batchError = batchError {
+                    Banner(kind: .bad, text: batchError)
+                }
                 searchBar
                 if !store.accounts.isEmpty { chips }
                 content
@@ -47,12 +59,35 @@ struct MemosView: View {
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    Task { await refresh() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .semibold))
+                HStack(spacing: 13) {
+                    if !store.memos.isEmpty {
+                        Button(selecting ? "إلغاء" : "تحديد") {
+                            toggleSelecting()
+                        }
+                        .font(.system(size: 14, weight: .bold))
                         .foregroundColor(Theme.accent)
+                    }
+                    Button {
+                        Task { await refresh() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(Theme.accent)
+                    }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if selecting { selectBar }
+        }
+        .sheet(item: $outcome) { result in
+            BatchResultView(outcome: result) { number in
+                outcome = nil
+                selecting = false
+                picked = []
+                Task {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    router.path.append(.invoice(number))
                 }
             }
         }
@@ -105,6 +140,119 @@ struct MemosView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .buttonStyle(.plain)
+        }
+    }
+
+    // MARK: - تحديد وتحويل مجموعة
+
+    private var selectBar: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Theme.line)
+            VStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    Text("المحدد: \(picked.count)")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                    Button(allPicked ? "إلغاء التحديد" : "تحديد الكل") {
+                        if allPicked {
+                            picked.removeAll()
+                        } else {
+                            picked = Set(store.memos.map { $0.id })
+                        }
+                    }
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundColor(Theme.accent)
+                    Spacer(minLength: 4)
+                    Menu {
+                        ForEach(["A5_ON_A4", "A4", "A5"], id: \.self) { size in
+                            Button(paperLabel(size)) { batchSize = size }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text(paperLabel(batchSize))
+                                .font(.system(size: 12, weight: .bold))
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                        .foregroundColor(Theme.ink)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Theme.soft)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                }
+                Button {
+                    Task { await runBatch() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if running {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        } else {
+                            Image(systemName: "printer.fill")
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        Text(running ? "بحوّل وبطبع..." : "حوّل واطبع (\(picked.count))")
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(picked.isEmpty || running)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+        }
+        .background(Theme.bg)
+    }
+
+    private var allPicked: Bool {
+        !store.memos.isEmpty && store.memos.allSatisfy { picked.contains($0.id) }
+    }
+
+    private func paperLabel(_ size: String) -> String {
+        switch size {
+        case "A4": return "A4"
+        case "A5": return "A5"
+        case "A5_ON_A4": return "A5 على A4"
+        default: return size
+        }
+    }
+
+    private func toggleSelecting() {
+        Haptic.tap()
+        selecting.toggle()
+        if !selecting { picked.removeAll() }
+    }
+
+    private func togglePick(_ id: Int) {
+        if picked.contains(id) { picked.remove(id) } else { picked.insert(id) }
+    }
+
+    private func runBatch() async {
+        guard let api = session.api, !running, !picked.isEmpty else { return }
+        let ids = picked.sorted()
+        guard ids.count <= 50 else {
+            batchError = "أقصى عدد في المرة الواحدة 50 مذكرة. قلّل التحديد وجرّب تاني."
+            return
+        }
+        running = true
+        batchError = nil
+        do {
+            let result = try await api.batchConvert(ticketIDs: ids, print: true, size: batchSize)
+            running = false
+            outcome = result
+            selecting = false
+            picked = []
+            Haptic.success()
+            await store.loadMemos(api: api, quiet: true)
+            await store.loadAccounts(api: api)
+            await today.load(api: api, quiet: true)
+        } catch {
+            running = false
+            Haptic.error()
+            batchError = session.message(for: error)
         }
     }
 
@@ -231,12 +379,27 @@ struct MemosView: View {
         }
     }
 
+    @ViewBuilder
     private var rows: some View {
         ForEach(store.memos) { memo in
-            NavigationLink(value: Route.ticket(memo.id)) {
-                MemoCard(memo: memo)
+            if selecting {
+                Button {
+                    Haptic.tap()
+                    togglePick(memo.id)
+                } label: {
+                    HStack(alignment: .top, spacing: 9) {
+                        CheckBox(on: picked.contains(memo.id))
+                            .padding(.top, 13)
+                        MemoCard(memo: memo)
+                    }
+                }
+                .buttonStyle(.plain)
+            } else {
+                NavigationLink(value: Route.ticket(memo.id)) {
+                    MemoCard(memo: memo)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
         }
     }
 
