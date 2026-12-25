@@ -578,6 +578,8 @@ final class TodayStore: ObservableObject {
             } else {
                 printError = apiError.message.isEmpty ? "الطباعة فشلت" : apiError.message
             }
+        } catch {
+            printError = "الطباعة فشلت. جرّب تاني."
         }
         printing = false
     }
