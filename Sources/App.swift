@@ -1,0 +1,87 @@
+import SwiftUI
+
+enum Route: Hashable {
+    case ticket(Int)
+    case edit(Int)
+    case done(Int)
+}
+
+final class Router: ObservableObject {
+    @Published var path: [Route] = []
+
+    func toList() {
+        path.removeAll()
+    }
+}
+
+@main
+struct PharmacyMobileApp: App {
+    @StateObject private var session = Session()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environmentObject(session)
+                .environment(\.layoutDirection, .rightToLeft)
+                .preferredColorScheme(.light)
+        }
+    }
+}
+
+struct RootView: View {
+    @EnvironmentObject var session: Session
+
+    var body: some View {
+        ZStack {
+            Theme.bg.ignoresSafeArea()
+            if session.connected {
+                MainTabs()
+            } else {
+                ConnectView()
+            }
+        }
+        .task {
+            await session.bootstrap()
+        }
+    }
+}
+
+struct MainTabs: View {
+    @EnvironmentObject var session: Session
+    @StateObject private var router = Router()
+    @StateObject private var store = InvoicesStore()
+    @State private var tab = 0
+
+    var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack(path: $router.path) {
+                MemosView()
+                    .navigationDestination(for: Route.self) { route in
+                        switch route {
+                        case .ticket(let id):
+                            TicketView(ticketID: id)
+                        case .edit(let id):
+                            GeneralEditView(ticketID: id)
+                        case .done(let number):
+                            DoneView(number: number)
+                        }
+                    }
+            }
+            .tabItem {
+                Label("الفواتير", systemImage: "doc.text.magnifyingglass")
+            }
+            .tag(0)
+
+            NavigationStack {
+                HistoryView()
+            }
+            .tabItem {
+                Label("السجل", systemImage: "clock.arrow.circlepath")
+            }
+            .tag(1)
+        }
+        .tint(Theme.accent)
+        .environmentObject(router)
+        .environmentObject(store)
+    }
+}

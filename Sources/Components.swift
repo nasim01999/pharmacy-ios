@@ -1,0 +1,265 @@
+import SwiftUI
+import UIKit
+
+// MARK: - كارت
+
+struct Card<Content: View>: View {
+    var padding: CGFloat = 14
+    let content: () -> Content
+
+    init(padding: CGFloat = 14, @ViewBuilder content: @escaping () -> Content) {
+        self.padding = padding
+        self.content = content
+    }
+
+    var body: some View {
+        content()
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                    .stroke(Theme.line, lineWidth: 1)
+            )
+            .shadow(color: Theme.shadow, radius: 6, x: 0, y: 2)
+    }
+}
+
+// MARK: - أزرار
+
+struct PrimaryButtonStyle: ButtonStyle {
+    var color: Color = Theme.accent
+    var textColor: Color = .white
+    var height: CGFloat = 50
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 16, weight: .bold))
+            .foregroundColor(textColor)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(configuration.isPressed ? color.opacity(0.82) : color)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct SoftButtonStyle: ButtonStyle {
+    var height: CGFloat = 50
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .bold))
+            .foregroundColor(Theme.ink)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(configuration.isPressed ? Theme.line : Theme.soft)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
+struct GhostButtonStyle: ButtonStyle {
+    var color: Color = Theme.accent
+    var height: CGFloat = 48
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .bold))
+            .foregroundColor(color)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(color.opacity(configuration.isPressed ? 0.6 : 0.35), lineWidth: 1.5)
+            )
+    }
+}
+
+// MARK: - رسالة (نجاح / تحذير / خطأ)
+
+struct Banner: View {
+    enum Kind { case info, ok, warn, bad }
+
+    var kind: Kind = .info
+    var text: String
+
+    private var colors: (bg: Color, fg: Color, icon: String) {
+        switch kind {
+        case .ok: return (Theme.goodBG, Theme.good, "checkmark.circle.fill")
+        case .warn: return (Theme.warnBG, Theme.warn, "exclamationmark.triangle.fill")
+        case .bad: return (Theme.badBG, Theme.bad, "xmark.octagon.fill")
+        case .info: return (Theme.soft, Theme.ink, "info.circle.fill")
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: colors.icon)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundColor(colors.fg)
+            Text(text)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundColor(colors.fg)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(colors.bg)
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - حالات فاضية وتحميل
+
+struct EmptyCard: View {
+    var icon = "tray"
+    var title: String
+    var hint: String = ""
+
+    var body: some View {
+        Card(padding: 22) {
+            VStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 34, weight: .regular))
+                    .foregroundColor(Theme.muted.opacity(0.55))
+                Text(title)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundColor(Theme.muted)
+                    .multilineTextAlignment(.center)
+                if !hint.isEmpty {
+                    Text(hint)
+                        .font(.system(size: 12.5))
+                        .foregroundColor(Theme.muted.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+struct SkeletonCard: View {
+    var lines: Int = 3
+
+    var body: some View {
+        Card {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    bar(width: 52, height: 14)
+                    bar(width: 90, height: 11)
+                    Spacer(minLength: 0)
+                    bar(width: 66, height: 14)
+                }
+                ForEach(0..<max(1, lines), id: \.self) { index in
+                    if index == lines - 1 {
+                        bar(width: 150, height: 11)
+                    } else {
+                        bar(width: nil, height: 11)
+                    }
+                }
+            }
+        }
+    }
+
+    private func bar(width: CGFloat?, height: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(Theme.line.opacity(0.75))
+            .frame(width: width, height: height)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - تاجات وعناوين
+
+struct Tag: View {
+    var text: String
+    var color: Color = Theme.warn
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 10.5, weight: .heavy))
+            .foregroundColor(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+    }
+}
+
+struct NumberBadge: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 13, weight: .heavy))
+            .foregroundColor(Theme.ink)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 2)
+            .background(Color(hex: 0xEEF4F4))
+            .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+    }
+}
+
+struct SectionLabel: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 12, weight: .bold))
+            .foregroundColor(Theme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct FieldLabel: View {
+    var text: String
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: 11.5, weight: .bold))
+            .foregroundColor(Theme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - مشاركة الملفات (PDF)
+
+struct ShareItem: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+// MARK: - هزّة خفيفة
+
+enum Haptic {
+    static func tap() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    static func success() {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    static func error() {
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+    }
+}
+
+// MARK: - قفل الكيبورد
+
+func hideKeyboard() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+}
