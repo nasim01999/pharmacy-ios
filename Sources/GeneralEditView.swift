@@ -223,8 +223,8 @@ struct GeneralEditView: View {
             client = fresh.clientDefault
             rows = fresh.rows.isEmpty ? [GeneralRow()] : fresh.rows
             error = nil
-        } catch {
-            error = session.message(for: error)
+        } catch let err {
+            error = session.message(for: err)
         }
     }
 
