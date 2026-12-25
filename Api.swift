@@ -1,0 +1,192 @@
+import Foundation
+
+struct ApiError: LocalizedError {
+    var status: Int = 0
+    var code: String = ""
+    var message: String = ""
+    var fields: [EditProblem] = []
+    var payload: [String: Any] = [:]      // الرد كامل، للحاجات الخاصة زي المحتجز
+
+    var errorDescription: String? { message }
+    var isUnauthorized: Bool { status == 401 }
+    var isThrottled: Bool { status == 429 }
+}
+
+/// كل الطلبات للسيرفر اللي جوه برنامج الكمبيوتر (core/mobile_server.py).
+/// نفس البروتوكول: Authorization: Bearer <كود الدخول>، والرد دايمًا {ok, ...} أو {ok:false, error, message}.
+final class ApiClient {
+
+    let base: String
+    let token: String
+    private let session: URLSession
+
+    init(base: String, token: String, requestTimeout: TimeInterval = 150, resourceTimeout: TimeInterval = 200) {
+        self.base = base
+        self.token = token
+        let cfg = URLSessionConfiguration.ephemeral
+        // الطباعة على الكمبيوتر بيعملها السيرفر ويستنى الطابعة (لحد دقيقتين)، فالمهلة طويلة عن قصد.
+        // جرّب الاتصال بقى بيمشي بمهلة قصيرة (Session.connect) عشان العنوان الغلط يبان على طول.
+        cfg.timeoutIntervalForRequest = requestTimeout
+        cfg.timeoutIntervalForResource = resourceTimeout
+        cfg.waitsForConnectivity = false
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        cfg.httpShouldSetCookies = false
+        self.session = URLSession(configuration: cfg)
+    }
+
+    // MARK: - بناء الطلب
+
+    private func makeURL(_ path: String, _ query: [String: String]) -> URL? {
+        guard var comps = URLComponents(string: base + path) else { return nil }
+        if !query.isEmpty {
+            comps.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        return comps.url
+    }
+
+    private func makeRequest(_ url: URL, method: String, body: [String: Any]?, authorized: Bool) -> URLRequest {
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        if authorized {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let body = body {
+            req.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try? JSONSerialization.data(withJSONObject: body, options: [])
+        }
+        return req
+    }
+
+    // MARK: - طلب JSON
+
+    func call(_ path: String,
+              method: String = "GET",
+              query: [String: String] = [:],
+              body: [String: Any]? = nil,
+              authorized: Bool = true) async throws -> [String: Any] {
+        guard let url = makeURL(path, query) else {
+            throw ApiError(status: 0, code: "bad_url", message: "عنوان الكمبيوتر مش صح")
+        }
+        let req = makeRequest(url, method: method, body: body, authorized: authorized)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch let err as URLError {
+            throw ApiError(status: 0, code: "unreachable", message: ApiClient.networkMessage(err))
+        } catch {
+            throw ApiError(status: 0, code: "unreachable", message: "مش قادر أوصل للكمبيوتر")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let parsed = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+        if parsed.isEmpty {
+            throw ApiError(status: status, code: "bad_response", message: "رد غير مفهوم من الكمبيوتر (\(status))")
+        }
+        if status >= 400 || !jBool(parsed["ok"]) {
+            let text = jStr(parsed["message"]).trimmingCharacters(in: .whitespacesAndNewlines)
+            throw ApiError(status: status, code: jStr(parsed["error"]),
+                           message: text.isEmpty ? "خطأ من الكمبيوتر (\(status))" : text,
+                           fields: jArr(parsed["fields"]).map { EditProblem(json: $0) },
+                           payload: parsed)
+        }
+        return parsed
+    }
+
+    // MARK: - الملفات
+
+    func pdf(_ number: Int) async throws -> Data {
+        guard let url = makeURL("/api/invoice/\(number)/pdf", [:]) else {
+            throw ApiError(status: 0, code: "bad_url", message: "عنوان الكمبيوتر مش صح")
+        }
+        var req = makeRequest(url, method: "GET", body: nil, authorized: true)
+        req.setValue("application/pdf", forHTTPHeaderField: "Accept")
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch let err as URLError {
+            throw ApiError(status: 0, code: "unreachable", message: ApiClient.networkMessage(err))
+        } catch {
+            throw ApiError(status: 0, code: "unreachable", message: "مش قادر أوصل للكمبيوتر")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if status >= 400 || data.isEmpty {
+            let parsed = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]) ?? [:]
+            let text = jStr(parsed["message"])
+            throw ApiError(status: status, code: jStr(parsed["error"]),
+                           message: text.isEmpty ? "ملف الفاتورة مش موجود" : text)
+        }
+        return data
+    }
+
+    // MARK: - رسايل الشبكة
+
+    static func networkMessage(_ err: URLError) -> String {
+        switch err.code {
+        case .timedOut:
+            return "الكمبيوتر مش بيرد. اتأكد إن البرنامج مفتوح وسيرفر الموبايل شغال."
+        case .notConnectedToInternet:
+            return "مش قادر أوصل للكمبيوتر. اتأكد إنك على نفس الواي فاي، وإن التطبيق مسموح له بالشبكة المحلية (الإعدادات ← فاتورة)."
+        case .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+             .cannotLoadFromNetwork, .dnsLookupFailed:
+            return "مش قادر أوصل للكمبيوتر. اتأكد إنك على نفس الواي فاي وإن العنوان صح."
+        case .appTransportSecurityRequiresSecureConnection:
+            return "الاتصال اتقفل. اتأكد إن التطبيق متثبّت من النسخة الصح."
+        default:
+            return "مش قادر أوصل للكمبيوتر. جرّب تاني."
+        }
+    }
+}
+
+// MARK: - نفس الـ API بس بصيغة مفهومة للتطبيق
+
+extension ApiClient {
+
+    func ping() async throws -> ServerInfo {
+        ServerInfo(json: try await call("/api/ping", authorized: false))
+    }
+
+    func memos(query text: String, company: String, limit: Int = 60) async throws -> [Memo] {
+        var q: [String: String] = ["limit": String(limit)]
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !clean.isEmpty { q["q"] = clean }
+        if !company.isEmpty { q["company"] = company }
+        let data = try await call("/api/fly/memos", query: q)
+        return jArr(data["items"]).map { Memo(json: $0) }
+    }
+
+    func accounts() async throws -> [AccountFilter] {
+        let data = try await call("/api/fly/accounts")
+        return jArr(data["items"]).map { AccountFilter(json: $0) }.filter { !$0.name.isEmpty }
+    }
+
+    func ticket(_ id: Int) async throws -> TicketDetail {
+        TicketDetail(json: try await call("/api/fly/ticket/\(id)"))
+    }
+
+    func createInvoice(ticketID: Int, rows: [[String: Any]], client: String, print doPrint: Bool, size: String) async throws -> CreatedInvoice {
+        var body: [String: Any] = [
+            "ticket_id": ticketID,
+            "rows": rows,
+            "client": client,
+            "print": doPrint,
+            "size": size
+        ]
+        if rows.isEmpty { body.removeValue(forKey: "rows") }
+        let data = try await call("/api/general/invoice", method: "POST", body: body)
+        return CreatedInvoice(json: data)
+    }
+
+    func printInvoice(_ number: Int, size: String) async throws -> String {
+        let data = try await call("/api/invoice/\(number)/print", method: "POST", body: ["size": size])
+        let message = jStr(data["message"])
+        return message.isEmpty ? "اتبعتت للطابعة" : message
+    }
+
+    func history(limit: Int = 30) async throws -> [HistoryItem] {
+        let data = try await call("/api/history", query: ["limit": String(limit)])
+        return jArr(data["items"]).map { HistoryItem(json: $0) }
+    }
+}

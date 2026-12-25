@@ -1,0 +1,646 @@
+import SwiftUI
+
+struct TodayView: View {
+    @EnvironmentObject var session: Session
+    @EnvironmentObject var today: TodayStore
+
+    @State private var showSettings = false
+
+    private let paperSizes = ["A5_ON_A4", "A4", "A5"]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 11) {
+                if let message = today.printError {
+                    Banner(kind: .bad, text: message)
+                }
+                content
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 20)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button {
+                    showSettings = true
+                } label: {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(Theme.accent)
+                }
+            }
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text("اليوم")
+                        .font(.system(size: 16, weight: .heavy))
+                        .foregroundColor(Theme.ink)
+                    if !session.pharmacy.isEmpty {
+                        Text(session.pharmacy)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(Theme.muted)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            ToolbarItem(placement: .navigationBarTrailing) {
+                Button {
+                    Task { await load(quiet: true) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Theme.accent)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let data = today.data, !data.invoices.isEmpty {
+                printBar
+            }
+        }
+        .refreshable {
+            await load(quiet: true)
+        }
+        .task {
+            if today.state == .idle {
+                await load()
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
+        }
+        .sheet(item: $today.result) { result in
+            PrintResultView(result: result)
+        }
+        .navigationDestination(for: Int.self) { number in
+            TodayInvoiceView(number: number)
+        }
+    }
+
+    // MARK: - المحتوى
+
+    @ViewBuilder
+    private var content: some View {
+        if let data = today.data {
+            summaryCard(data)
+            if !data.watch.on { watchCard(data) }
+            if !data.problems.isEmpty { problemsCard(data.problems) }
+            if !data.unknown.isEmpty { unknownCard(data.unknown) }
+            if data.reviewCount > 0 { reviewCard(data) }
+            if data.invoices.isEmpty {
+                EmptyCard(icon: "sun.haze",
+                          title: "مفيش فواتير اتحوّلت النهاردة",
+                          hint: data.watch.on
+                                ? "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
+                                : "ومراقبة المجلد متوقفة كمان، فمفيش حاجة بتتحوّل لوحدها.")
+            } else {
+                if data.companies.count > 1 { chips(data.companies) }
+                selectRow
+                invoiceRows
+            }
+        } else if case .failed(let message) = today.state {
+            VStack(spacing: 10) {
+                Banner(kind: .bad, text: message)
+                Button {
+                    Task { await load() }
+                } label: {
+                    Text("جرّب تاني")
+                }
+                .buttonStyle(SoftButtonStyle(height: 44))
+            }
+        } else {
+            SkeletonCard(lines: 2)
+            SkeletonCard(lines: 4)
+            SkeletonCard(lines: 3)
+        }
+    }
+
+    private func summaryCard(_ data: TodayData) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 7) {
+                    Image(systemName: "sun.max.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.warn)
+                    Text(dayText(data.date))
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                    Spacer(minLength: 4)
+                    if data.watch.on && !data.watch.mode.isEmpty {
+                        Text(data.watch.isSilent ? "صامت" : "عادي")
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundColor(data.watch.isSilent ? Theme.good : Theme.muted)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background((data.watch.isSilent ? Theme.good : Theme.muted).opacity(0.12))
+                            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                    }
+                    if data.autoCount > 0 || data.manualCount > 0 {
+                        Text("تلقائي \(data.autoCount) · يدوي \(data.manualCount)")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundColor(Theme.muted)
+                    }
+                }
+                HStack(alignment: .top, spacing: 0) {
+                    metric(value: "\(data.count)", title: "فاتورة اتحوّلت")
+                    Rectangle()
+                        .fill(Theme.line)
+                        .frame(width: 1, height: 38)
+                        .padding(.horizontal, 12)
+                    metric(value: "\(Format.money(data.total)) ج", title: "الإجمالي")
+                }
+                if data.heldCount > 0 {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11, weight: .bold))
+                        Text("\(data.heldCount) فاتورة محتجزة محتاجة تعديل قبل الطباعة")
+                            .font(.system(size: 12, weight: .bold))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundColor(Theme.bad)
+                }
+                if !data.printer.isEmpty {
+                    HStack(spacing: 5) {
+                        Image(systemName: "printer")
+                            .font(.system(size: 10.5, weight: .semibold))
+                        Text(data.printer)
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                    .foregroundColor(Theme.muted)
+                }
+            }
+        }
+    }
+
+    private func metric(value: String, title: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value)
+                .font(.system(size: 22, weight: .heavy))
+                .foregroundColor(Theme.accent)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundColor(Theme.muted)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func watchCard(_ data: TodayData) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.octagon.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.bad)
+                    Text("مراقبة المجلد متوقفة")
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundColor(Theme.bad)
+                    Spacer(minLength: 0)
+                }
+                Text("البرنامج مش بيتابع مجلد التحويل، فالفواتير الجديدة مش هتتحوّل لوحدها. في البرنامج على الكمبيوتر: زرار «وضع» جنب زرار تحميل الـ PDF فوق، واختار الوضع الصامت. وبعدين اعمل تحديث هنا.")
+                    .font(.system(size: 12.5))
+                    .foregroundColor(Theme.ink.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+                if !data.watch.folder.isEmpty {
+                    Text(data.watch.folder)
+                        .font(.system(size: 11))
+                        .foregroundColor(Theme.muted)
+                        .lineLimit(2)
+                        .environment(\.layoutDirection, .leftToRight)
+                }
+                if !data.watch.lastScan.isEmpty {
+                    Text("آخر فحص: \(data.watch.lastScan)")
+                        .font(.system(size: 11))
+                        .foregroundColor(Theme.muted)
+                }
+            }
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .stroke(Theme.bad.opacity(0.35), lineWidth: 1.5)
+        )
+    }
+
+    private func problemsCard(_ problems: [TodayProblem]) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.warn)
+                    Text("ملفات ماتحوّلتش (\(problems.count))")
+                        .font(.system(size: 13.5, weight: .heavy))
+                        .foregroundColor(Theme.warn)
+                    Spacer(minLength: 0)
+                }
+                ForEach(problems) { problem in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(problem.file)
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(Theme.ink)
+                            .lineLimit(2)
+                        if !problem.company.isEmpty {
+                            Text(problem.company)
+                                .font(.system(size: 11))
+                                .foregroundColor(Theme.muted)
+                        }
+                        if !problem.reason.isEmpty {
+                            Text(problem.reason)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Theme.bad)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !problem.time.isEmpty {
+                            Text(Format.shortTime(problem.time))
+                                .font(.system(size: 10.5))
+                                .foregroundColor(Theme.muted)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(9)
+                    .background(Theme.warnBG)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+            }
+        }
+    }
+
+    private func unknownCard(_ files: [TodayUnknown]) -> some View {
+        Card {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "questionmark.folder.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.muted)
+                    Text("ملفات مش معروفة (\(files.count))")
+                        .font(.system(size: 13.5, weight: .heavy))
+                        .foregroundColor(Theme.ink)
+                    Spacer(minLength: 0)
+                }
+                Text("البرنامج شاف الملفات دي في المجلد بس مش عارف يتحوّلها.")
+                    .font(.system(size: 11.5))
+                    .foregroundColor(Theme.muted)
+                ForEach(files) { file in
+                    HStack(spacing: 8) {
+                        Text(file.file)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundColor(Theme.ink)
+                            .lineLimit(2)
+                        Spacer(minLength: 4)
+                        if !file.time.isEmpty {
+                            Text(Format.shortTime(file.time))
+                                .font(.system(size: 10.5))
+                                .foregroundColor(Theme.muted)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    private func reviewCard(_ data: TodayData) -> some View {
+        Card {
+            HStack(alignment: .top, spacing: 9) {
+                Image(systemName: "eye.trianglebadge.exclamationmark")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundColor(Theme.warn)
+                    .padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("\(data.reviewCount) فاتورة محتاجة مراجعة")
+                        .font(.system(size: 13.5, weight: .heavy))
+                        .foregroundColor(Theme.warn)
+                    Text("افتح الفاتورة وشوف الحقول اللي عليها علامة «راجع» قبل ما تطبع.")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+    }
+
+    private func chips(_ companies: [TodayCompany]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                chip(title: "الكل", count: today.data?.count ?? 0, selected: today.company.isEmpty) {
+                    today.company = ""
+                }
+                ForEach(companies) { company in
+                    chip(title: company.name, count: company.count, selected: today.company == company.name) {
+                        today.company = today.company == company.name ? "" : company.name
+                    }
+                }
+            }
+            .padding(.vertical, 1)
+        }
+    }
+
+    private func chip(title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .bold))
+                    .lineLimit(1)
+                Text("\(count)")
+                    .font(.system(size: 10.5, weight: .heavy))
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background((selected ? Color.white : Theme.muted).opacity(0.22))
+                    .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+            }
+            .foregroundColor(selected ? .white : Theme.ink)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 7)
+            .background(selected ? Theme.accent : Theme.card)
+            .clipShape(Capsule())
+            .overlay(Capsule().stroke(selected ? Color.clear : Theme.line, lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var selectRow: some View {
+        HStack(spacing: 9) {
+            Button {
+                Haptic.tap()
+                if today.allVisibleSelected {
+                    today.setAllVisible(false)
+                } else if today.allVisiblePrinted {
+                    today.setAllVisible(true)
+                } else {
+                    today.selectUnprinted()
+                }
+            } label: {
+                HStack(spacing: 7) {
+                    CheckBox(on: today.allVisibleSelected)
+                    Text(selectTitle)
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                }
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            Text("المحدد: \(today.selectedCount)")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundColor(Theme.muted)
+        }
+        .padding(.horizontal, 2)
+        .padding(.top, 2)
+    }
+
+    private var invoiceRows: some View {
+        ForEach(today.visibleInvoices) { invoice in
+            TodayInvoiceRow(invoice: invoice,
+                            selected: today.selected.contains(invoice.number),
+                            onToggle: { today.toggle(invoice.number) })
+        }
+    }
+
+    private var printBar: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Theme.line)
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("المحدد: \(today.selectedCount)")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                    if today.selectedCount > 0 {
+                        Text("· \(Format.money(today.selectedTotal)) ج")
+                            .font(.system(size: 12.5, weight: .bold))
+                            .foregroundColor(Theme.accent)
+                    }
+                    Spacer(minLength: 4)
+                    Menu {
+                        ForEach(paperSizes, id: \.self) { size in
+                            Button(paperLabel(size)) {
+                                today.size = size
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text(paperLabel(today.size))
+                                .font(.system(size: 12, weight: .bold))
+                                .lineLimit(1)
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: 8, weight: .bold))
+                        }
+                        .foregroundColor(Theme.ink)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .background(Theme.soft)
+                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    }
+                }
+                Button {
+                    Task { await printSelected() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if today.printing {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        } else {
+                            Image(systemName: "printer.fill")
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        Text(today.printing ? "ببعت للطابعة..." : printTitle)
+                    }
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(today.selectedCount == 0 || today.printing)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
+        }
+        .background(Theme.bg)
+    }
+
+    /// «تحديد غير المطبوعة (n)» طول ما فيه حاجة ماتطبعتش، وإلا «تحديد الكل»
+    private var selectTitle: String {
+        if today.allVisibleSelected { return "إلغاء تحديد الكل" }
+        if today.allVisiblePrinted { return "تحديد الكل" }
+        return "تحديد غير المطبوعة (\(today.unprintedVisibleCount))"
+    }
+
+    private var printTitle: String {
+        today.selectedCount == 0 ? "اطبع المحدد" : "اطبع المحدد (\(today.selectedCount))"
+    }
+
+    // MARK: - أدوات
+
+    private func dayText(_ raw: String) -> String {
+        let parts = raw.split(separator: "-")
+        if parts.count == 3 { return "النهاردة · \(parts[2])/\(parts[1])/\(parts[0])" }
+        return raw.isEmpty ? "النهاردة" : raw
+    }
+
+    private func paperLabel(_ size: String) -> String {
+        switch size {
+        case "A4": return "A4"
+        case "A5": return "A5"
+        case "A5_ON_A4": return "A5 على A4"
+        default: return size
+        }
+    }
+
+    private func load(quiet: Bool = false) async {
+        guard let api = session.api else { return }
+        await today.load(api: api, quiet: quiet)
+    }
+
+    private func printSelected() async {
+        guard let api = session.api else { return }
+        Haptic.tap()
+        await today.printSelected(api: api)
+        if today.result != nil { Haptic.success() } else if today.printError != nil { Haptic.error() }
+    }
+}
+
+// MARK: - صف فاتورة في شاشة اليوم
+
+struct TodayInvoiceRow: View {
+    let invoice: TodayInvoice
+    let selected: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        Card(padding: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Button(action: onToggle) {
+                    CheckBox(on: selected)
+                }
+                .buttonStyle(.plain)
+                .disabled(invoice.held)
+                .opacity(invoice.held ? 0.3 : 1)
+
+                NavigationLink(value: invoice.number) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 7) {
+                            NumberBadge(text: "#\(invoice.number)")
+                            if !invoice.time.isEmpty {
+                                Text(Format.shortTime(invoice.time))
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundColor(Theme.muted)
+                            }
+                            Spacer(minLength: 4)
+                            Text("\(Format.money(invoice.total)) ج")
+                                .font(.system(size: 14, weight: .heavy))
+                                .foregroundColor(invoice.printed ? Theme.muted : Theme.accent)
+                                .lineLimit(1)
+                        }
+                        HStack(spacing: 6) {
+                            Text(invoice.patient.isEmpty ? "بدون اسم" : invoice.patient)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(invoice.patient.isEmpty || invoice.printed ? Theme.muted : Theme.ink)
+                                .lineLimit(1)
+                            if !invoice.review.isEmpty { Tag(text: "راجع") }
+                            if invoice.held {
+                                Tag(text: "محتجز", color: Theme.bad)
+                            } else if invoice.printed && invoice.changedAfterPrint {
+                                Tag(text: "اتطبع · اتعدّلت", color: Theme.warn)
+                            } else if invoice.printed {
+                                Tag(text: invoice.printedTag, color: Theme.good)
+                            } else if !invoice.editedAt.isEmpty {
+                                Tag(text: "اتعدّلت", color: Theme.warn)
+                            } else if invoice.auto {
+                                Tag(text: "تلقائي", color: Theme.accent)
+                            }
+                        }
+                        if !invoice.companyLine.isEmpty {
+                            Text(invoice.companyLine)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Theme.muted)
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+// MARK: - نتيجة الطباعة
+
+struct PrintResultView: View {
+    let result: PrintResult
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 12) {
+                    Card(padding: 18) {
+                        VStack(spacing: 9) {
+                            ZStack {
+                                Circle()
+                                    .fill(result.printed > 0 ? Theme.goodBG : Theme.badBG)
+                                    .frame(width: 60, height: 60)
+                                Image(systemName: result.printed > 0 ? "printer.fill" : "exclamationmark")
+                                    .font(.system(size: 24, weight: .heavy))
+                                    .foregroundColor(result.printed > 0 ? Theme.good : Theme.bad)
+                            }
+                            Text(result.printed > 0 ? "اتبعتت للطابعة" : "مفيش حاجة اتبعتت")
+                                .font(.system(size: 16, weight: .heavy))
+                                .foregroundColor(Theme.ink)
+                            Text("\(result.printed) فاتورة" + (result.sheets > 0 ? " · \(result.sheets) ورقة" : ""))
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundColor(Theme.muted)
+                            if !result.sizeLabel.isEmpty {
+                                Text("المقاس: \(result.sizeLabel)")
+                                    .font(.system(size: 12))
+                                    .foregroundColor(Theme.muted)
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+
+                    if !result.missing.isEmpty {
+                        Banner(kind: .bad, text: "مش موجودة على الكمبيوتر: \(numbersText(result.missing))")
+                    }
+                    if !result.held.isEmpty {
+                        Banner(kind: .warn, text: "محتاجة تعديل (محتجزة) وماتطبعتش: \(numbersText(result.held))")
+                    }
+                    if !result.review.isEmpty {
+                        Banner(kind: .warn, text: "محتاجة مراجعة قبل الطباعة: \(numbersText(result.review))")
+                    }
+                    if !result.message.isEmpty {
+                        Banner(kind: .info, text: result.message)
+                    }
+
+                    Button {
+                        dismiss()
+                    } label: {
+                        Text("تمام")
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 14)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("الطباعة")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("تم") { dismiss() }
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(Theme.accent)
+                }
+            }
+        }
+    }
+
+    private func numbersText(_ numbers: [Int]) -> String {
+        numbers.map { "#\($0)" }.joined(separator: " · ")
+    }
+}
