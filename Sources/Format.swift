@@ -88,6 +88,17 @@ enum Format {
         return (base, "")
     }
 
+    /// «2026-12-25 18:22:05» -> «18:22» (للتاجات القصيرة)
+    static func clock(_ raw: String) -> String {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return "" }
+        let parts = text.split(separator: " ")
+        let time = parts.count >= 2 ? String(parts[1]) : String(parts[0])
+        let bits = time.split(separator: ":")
+        guard bits.count >= 2 else { return time }
+        return "\(bits[0]):\(bits[1])"
+    }
+
     /// «2026-12-25 18:40» -> «25/12 · 6:40 م»
     static func shortTime(_ raw: String) -> String {
         let parts = raw.split(separator: " ")

@@ -12,6 +12,7 @@ struct MemosView: View {
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
+                expiryBanner
                 searchBar
                 if !store.accounts.isEmpty { chips }
                 content
@@ -74,6 +75,36 @@ struct MemosView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+    }
+
+    /// تحذير أحمر لما الصلاحية تفضل يومين أو أقل
+    @ViewBuilder
+    private var expiryBanner: some View {
+        if let info = Signing.current, info.isCritical {
+            Button {
+                showSettings = true
+            } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 13, weight: .bold))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("صلاحية التطبيق: \(info.remainingText)")
+                            .font(.system(size: 13, weight: .heavy))
+                        Text("ثبّته تاني من Sideloadly")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.forward")
+                        .font(.system(size: 11, weight: .bold))
+                }
+                .foregroundColor(Theme.bad)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
+                .background(Theme.badBG)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .buttonStyle(.plain)
         }
     }
 

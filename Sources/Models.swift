@@ -104,6 +104,14 @@ struct GeneralRow: Identifiable, Equatable {
 
     init() {}
 
+    init(item: InvoiceItem) {
+        name = item.name
+        let quantity = Format.clean(item.qty)
+        qty = quantity.isEmpty ? "1" : quantity
+        type = item.type.trimmingCharacters(in: .whitespaces).isEmpty ? "Box" : item.type
+        price = Format.clean(Format.money(item.price))
+    }
+
     init(json: [String: Any]) {
         name = jStr(json["name"])
         let q = Format.clean(jStr(json["qty"]))

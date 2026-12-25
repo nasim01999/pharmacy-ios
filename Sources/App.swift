@@ -50,10 +50,19 @@ struct MainTabs: View {
     @EnvironmentObject var session: Session
     @StateObject private var router = Router()
     @StateObject private var store = InvoicesStore()
+    @StateObject private var today = TodayStore()
     @State private var tab = 0
 
     var body: some View {
         TabView(selection: $tab) {
+            NavigationStack {
+                TodayView()
+            }
+            .tabItem {
+                Label("اليوم", systemImage: "sun.max.fill")
+            }
+            .tag(0)
+
             NavigationStack(path: $router.path) {
                 MemosView()
                     .navigationDestination(for: Route.self) { route in
@@ -70,7 +79,7 @@ struct MainTabs: View {
             .tabItem {
                 Label("الفواتير", systemImage: "doc.text.magnifyingglass")
             }
-            .tag(0)
+            .tag(1)
 
             NavigationStack {
                 HistoryView()
@@ -78,10 +87,11 @@ struct MainTabs: View {
             .tabItem {
                 Label("السجل", systemImage: "clock.arrow.circlepath")
             }
-            .tag(1)
+            .tag(2)
         }
         .tint(Theme.accent)
         .environmentObject(router)
         .environmentObject(store)
+        .environmentObject(today)
     }
 }

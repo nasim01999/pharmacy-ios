@@ -17,6 +17,7 @@ struct SettingsView: View {
             ScrollView {
                 VStack(spacing: 12) {
                     serverCard
+                    expiryCard
                     actionsCard
                     helpCard
                     aboutCard
@@ -51,6 +52,37 @@ struct SettingsView: View {
                     row(title: "نسخة البرنامج", value: session.serverVersion, ltr: true)
                 }
                 row(title: "أنواع الوحدات", value: "\(session.units.count) نوع", ltr: true)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var expiryCard: some View {
+        if let info = Signing.current {
+            Card {
+                VStack(alignment: .leading, spacing: 8) {
+                    SectionLabel(text: "صلاحية التثبيت")
+                    HStack(spacing: 8) {
+                        Image(systemName: info.isCritical ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(info.isCritical ? Theme.bad : Theme.good)
+                        Text(info.remainingText)
+                            .font(.system(size: 15, weight: .heavy))
+                            .foregroundColor(info.isCritical ? Theme.bad : Theme.ink)
+                        Spacer(minLength: 0)
+                        Text(info.dateText)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundColor(Theme.muted)
+                            .environment(\.layoutDirection, .leftToRight)
+                    }
+                    Text(info.hint)
+                        .font(.system(size: 12))
+                        .foregroundColor(info.isCritical ? Theme.bad : Theme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(info.source.label)
+                        .font(.system(size: 10.5))
+                        .foregroundColor(Theme.muted.opacity(0.85))
+                }
             }
         }
     }

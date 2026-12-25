@@ -4,6 +4,7 @@ struct ApiError: LocalizedError {
     var status: Int = 0
     var code: String = ""
     var message: String = ""
+    var fields: [EditProblem] = []
 
     var errorDescription: String? { message }
     var isUnauthorized: Bool { status == 401 }
@@ -85,7 +86,8 @@ final class ApiClient {
         if status >= 400 || !jBool(parsed["ok"]) {
             let text = jStr(parsed["message"]).trimmingCharacters(in: .whitespacesAndNewlines)
             throw ApiError(status: status, code: jStr(parsed["error"]),
-                           message: text.isEmpty ? "خطأ من الكمبيوتر (\(status))" : text)
+                           message: text.isEmpty ? "خطأ من الكمبيوتر (\(status))" : text,
+                           fields: jArr(parsed["fields"]).map { EditProblem(json: $0) })
         }
         return parsed
     }

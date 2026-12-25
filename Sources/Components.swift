@@ -263,3 +263,27 @@ enum Haptic {
 func hideKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
+
+// MARK: - مربع تحديد
+
+struct CheckBox: View {
+    var on: Bool
+    var side: CGFloat = 23
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(on ? Theme.accent : Color.clear)
+                .frame(width: side, height: side)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .stroke(on ? Theme.accent : Theme.line, lineWidth: 1.6)
+                .frame(width: side, height: side)
+            if on {
+                Image(systemName: "checkmark")
+                    .font(.system(size: side * 0.5, weight: .heavy))
+                    .foregroundColor(.white)
+            }
+        }
+        .frame(width: side, height: side)
+    }
+}
