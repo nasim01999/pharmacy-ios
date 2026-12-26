@@ -31,6 +31,7 @@ struct PharmacyMobileApp: App {
 
 struct RootView: View {
     @EnvironmentObject var session: Session
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -43,6 +44,12 @@ struct RootView: View {
         }
         .task {
             await session.bootstrap()
+        }
+        .onChange(of: scenePhase) { phase in
+            // رجع للتطبيق: نحدّث أصناف الاقتراحات (لو عدّى وقت كفاية)
+            if phase == .active {
+                Task { await session.loadItems() }
+            }
         }
     }
 }

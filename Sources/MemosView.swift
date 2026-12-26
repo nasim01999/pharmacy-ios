@@ -273,6 +273,7 @@ struct MemosView: View {
             await store.loadMemos(api: api, quiet: true)
             await store.loadAccounts(api: api)
             await today.load(api: api, quiet: true)
+            await session.loadItems(force: true)
         } catch {
             running = false
             Haptic.error()

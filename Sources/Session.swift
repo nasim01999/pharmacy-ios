@@ -80,6 +80,19 @@ final class Session: ObservableObject {
         _ = await connect(address: first.base, code: first.token, silent: true)
     }
 
+    /// أصناف الكمبيوتر للاقتراحات. بتتقرا مرة بعد الاتصال، ولما نرجع للتطبيق، وبعد الدفعات.
+    /// لو القراية فشلت، النسخة القديمة بتفضل زي ما هي ومفيش حاجة بتتعلّق.
+    @Published private(set) var items: [ItemSuggestion] = []
+    private var itemsLoadedAt: Date?
+
+    func loadItems(force: Bool = false) async {
+        guard let api = api else { return }
+        if !force, let stamp = itemsLoadedAt, Date().timeIntervalSince(stamp) < 60 { return }
+        guard let fresh = try? await api.items() else { return }
+        items = fresh
+        itemsLoadedAt = Date()
+    }
+
     /// نقطة الاتصال اللي فوق في شاشة اليوم: نعم لو الكمبيوتر رد
     @Published var online: Bool?
 
@@ -159,6 +172,7 @@ final class Session: ObservableObject {
         api = ApiClient(base: base, token: token)
         connected = true
         online = true
+        Task { @MainActor in await self.loadItems(force: true) }
         error = nil
         errorKind = .none
         lastAddress = base

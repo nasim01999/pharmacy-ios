@@ -61,6 +61,51 @@ struct Memo: Identifiable, Equatable {
     }
 }
 
+// MARK: - أصناف الكمبيوتر (اقتراحات اسم الصنف)
+
+struct ItemSuggestion: Identifiable, Equatable {
+    var name = ""
+    var price: Double = 0
+    var count = 0
+    var lastUsed = ""
+    /// مفتاح البحث محسوب مرة واحدة، عشان الفلترة تكون سريعة مع ٥٠٠٠ صنف
+    var key = ""
+
+    var id: String { name }
+
+    init(json: [String: Any] = [:]) {
+        name = jStr(json["name"]).trimmingCharacters(in: .whitespacesAndNewlines)
+        price = jDbl(json["price"])
+        count = jInt(json["count"])
+        lastUsed = jStr(json["last_used"])
+        key = ItemSuggestion.searchKey(name)
+    }
+
+    /// مفتاح المقارنة: تشكيل بيتشال، وة=ه، وأ/إ/آ=ا، وى=ي، وحروف صغيرة
+    static func searchKey(_ raw: String) -> String {
+        var out = ""
+        for ch in raw.trimmingCharacters(in: .whitespacesAndNewlines) {
+            switch ch {
+            case "أ", "إ", "آ", "ٱ":
+                out.append("ا")
+            case "ة":
+                out.append("ه")
+            case "ى":
+                out.append("ي")
+            case "ؤ":
+                out.append("و")
+            case "ئ":
+                out.append("ي")
+            case "\u{064B}"..."\u{0652}", "\u{0640}":
+                continue
+            default:
+                out.append(ch)
+            }
+        }
+        return out.lowercased()
+    }
+}
+
 // MARK: - سطر في فاتورة Fly
 
 struct TicketLine: Identifiable, Equatable {

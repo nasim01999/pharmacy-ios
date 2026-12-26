@@ -265,6 +265,7 @@ struct GeneralEditView: View {
             await today.load(api: api, quiet: true)
             await store.loadMemos(api: api, quiet: true)
             await store.loadAccounts(api: api)
+            await session.loadItems(force: true)
             router.path = [.done(made.number)]
         } catch {
             busy = false
@@ -282,7 +283,27 @@ struct RowEditor: View {
     let units: [String]
     let onDelete: () -> Void
 
+    @EnvironmentObject private var session: Session
     @State private var showUnits = false
+    @FocusState private var focus: Field?
+
+    private enum Field: Hashable {
+        case name
+        case qty
+    }
+
+    /// اقتراحات من أصناف الكمبيوتر: من حرفين، فلترة محلية، ومفيش اقتراح لو الاسم مطابق بالظبط
+    private var suggestions: [ItemSuggestion] {
+        let query = ItemSuggestion.searchKey(row.name)
+        guard query.count >= 2 else { return [] }
+        if session.items.contains(where: { $0.key == query }) { return [] }
+        var out: [ItemSuggestion] = []
+        for item in session.items where item.key.contains(query) {
+            out.append(item)
+            if out.count >= 8 { break }
+        }
+        return out
+    }
 
     private var unitItems: [MenuSheetItem] {
         units.map { unit in
@@ -303,6 +324,7 @@ struct RowEditor: View {
                     TextField("اسم الصنف", text: $row.name)
                         .font(.system(size: 14.5, weight: .bold))
                         .autocorrectionDisabled(true)
+                        .focused($focus, equals: .name)
                     Button {
                         Haptic.tap()
                         onDelete()
@@ -317,11 +339,51 @@ struct RowEditor: View {
                     .buttonStyle(.plain)
                 }
 
+                if !suggestions.isEmpty {
+                    VStack(spacing: 0) {
+                        ForEach(suggestions) { item in
+                            Button {
+                                Haptic.tap()
+                                row.name = item.name
+                                if item.price > 0 {
+                                    row.price = Format.clean(Format.money(item.price))
+                                }
+                                focus = .qty
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(item.name)
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                        .foregroundColor(Theme.ink)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 6)
+                                    Text("\(Format.money(item.price)) ج")
+                                        .font(.system(size: 12.5, weight: .bold))
+                                        .foregroundColor(Theme.accent)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if item.id != suggestions.last?.id {
+                                Divider().overlay(Theme.line)
+                            }
+                        }
+                    }
+                    .background(Theme.card)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(Theme.line, lineWidth: 1)
+                    )
+                }
+
                 HStack(alignment: .bottom, spacing: 8) {
                     VStack(alignment: .leading, spacing: 4) {
                         FieldLabel(text: "الكمية")
                         numberField($row.qty)
                             .frame(width: 66)
+                            .focused($focus, equals: .qty)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         FieldLabel(text: "النوع")

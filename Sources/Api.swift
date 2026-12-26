@@ -168,6 +168,12 @@ extension ApiClient {
         return jArr(data["items"]).map { Memo(json: $0) }
     }
 
+    /// أصناف الكمبيوتر: الاسم والسعر وعدد مرات الاستخدام (1.0.45+)
+    func items() async throws -> [ItemSuggestion] {
+        let data = try await call("/api/items")
+        return jArr(data["items"]).map { ItemSuggestion(json: $0) }.filter { !$0.name.isEmpty }
+    }
+
     func accounts() async throws -> [AccountFilter] {
         let data = try await call("/api/fly/accounts")
         return jArr(data["items"]).map { AccountFilter(json: $0) }.filter { !$0.name.isEmpty }
