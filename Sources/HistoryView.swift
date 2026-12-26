@@ -8,6 +8,7 @@ struct HistoryView: View {
     @State private var note: String?
     @State private var noteKind: Banner.Kind = .info
     @State private var busyNumber: Int?
+    @State private var menuItem: HistoryItem?
 
     var body: some View {
         ScrollView {
@@ -32,6 +33,20 @@ struct HistoryView: View {
         }
         .sheet(item: $share) { item in
             ShareSheet(items: [item.url])
+        }
+        .sheet(item: $menuItem) { item in
+            MenuSheet(title: "فاتورة #\(item.number)", items: [
+                MenuSheetItem(id: "print", title: "اطبع على طابعة الصيدلية", icon: "printer"),
+                MenuSheetItem(id: "pdf", title: "عرض الـ PDF", icon: "doc.richtext")
+            ]) { picked in
+                Task {
+                    if picked == "print" {
+                        await printItem(item)
+                    } else {
+                        await openPDF(item)
+                    }
+                }
+            }
         }
     }
 
@@ -96,23 +111,15 @@ struct HistoryView: View {
                         if busyNumber == item.number {
                             ProgressView()
                         } else {
-                            Menu {
-                                Button {
-                                    Task { await printItem(item) }
-                                } label: {
-                                    Label("اطبع على طابعة الصيدلية", systemImage: "printer")
-                                }
-                                Button {
-                                    Task { await openPDF(item) }
-                                } label: {
-                                    Label("عرض الـ PDF", systemImage: "doc.richtext")
-                                }
+                            Button {
+                                Haptic.tap()
+                                menuItem = item
                             } label: {
                                 Image(systemName: "ellipsis.circle")
                                     .font(.system(size: 18, weight: .semibold))
                                     .foregroundColor(Theme.accent)
                             }
-                                .environment(\.layoutDirection, .rightToLeft)
+                            .buttonStyle(.plain)
                         }
                     }
                 }

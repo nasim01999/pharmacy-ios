@@ -45,6 +45,18 @@ enum Signing {
             }
         }
 
+        /// «7 أيام» للتاج الصغير اللي فوق
+        var shortText: String {
+            if isExpired { return "خلصت" }
+            switch daysLeft {
+            case 0: return "النهاردة"
+            case 1: return "يوم واحد"
+            case 2: return "يومين"
+            case 3...10: return "\(daysLeft) أيام"
+            default: return "\(daysLeft) يوم"
+            }
+        }
+
         var hint: String {
             if isCritical {
                 return "ثبّته تاني من Sideloadly قبل ما يقف، وإلا التطبيق مش هيفتح."

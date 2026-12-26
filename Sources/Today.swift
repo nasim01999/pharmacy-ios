@@ -233,22 +233,35 @@ struct DaySummary: Identifiable, Equatable {
     var total: Double = 0
     var printed = 0
     var unprinted = 0
+    /// الأرقام دي جاية من /api/days نفسها، مش محسوبة على الموبايل من السجل
+    var authoritative = false
 
     var id: String { date }
 
-    init(date: String = "", count: Int = 0, total: Double = 0, printed: Int = 0, unprinted: Int = 0) {
+    init(date: String = "", count: Int = 0, total: Double = 0,
+         printed: Int = 0, unprinted: Int = 0, authoritative: Bool = false) {
         self.date = date
         self.count = count
         self.total = total
         self.printed = printed
         self.unprinted = unprinted
+        self.authoritative = authoritative
+    }
+
+    init(json: [String: Any] = [:]) {
+        date = jStr(json["date"])
+        count = jInt(json["count"])
+        total = jDbl(json["total"])
+        printed = jInt(json["printed"])
+        unprinted = jInt(json["unprinted"])
+        authoritative = true
     }
 
     var label: String { Format.dayLabel(date) }
 
-    /// «3 مستنية» — بتظهر بس لما يبقى فيه فواتير مطبوعة فعلاً في اليوم ده
+    /// «3 مستنية»: بنعرضها لما نبقى عارفين مين اتطبع فعلاً
     var waitingText: String {
-        guard unprinted > 0, printed > 0 else { return "" }
+        guard unprinted > 0, authoritative || printed > 0 else { return "" }
         return unprinted == 1 ? "واحدة مستنية" : "\(unprinted) مستنية"
     }
 }
@@ -457,6 +470,12 @@ struct PrintResult: Identifiable {
 
 extension ApiClient {
 
+    /// الأيام اللي فيها فواتير (البرنامج على الكمبيوتر 1.0.42+)
+    func days(limit: Int = 180) async throws -> [DaySummary] {
+        let data = try await call("/api/days", query: ["limit": String(limit)])
+        return jArr(data["days"]).map { DaySummary(json: $0) }
+    }
+
     /// يوم التحويل. من غير day = النهاردة على الكمبيوتر، وبـ day = اليوم اللي المستخدم اختاره.
     func today(day: String = "", manual: Bool = true) async throws -> TodayData {
         var query: [String: String] = [:]
@@ -548,8 +567,16 @@ final class TodayStore: ObservableObject {
         await load(api: api)
     }
 
-    /// قايمة الأيام اللي فيها فواتير، من السجل نفسه (الأحدث الأول)
+    /// قايمة الأيام اللي فيها فواتير، الأحدث الأول.
+    /// من /api/days، ولو النسخة على الكمبيوتر قديمة بنبنيها من السجل نفسه.
     func loadDays(api: ApiClient) async {
+        if let list = try? await api.days(), !list.isEmpty {
+            let clean = list.filter { !$0.date.isEmpty }
+            if !clean.isEmpty {
+                days = clean.sorted { $0.date > $1.date }
+                return
+            }
+        }
         guard let items = try? await api.history(limit: 400) else { return }
         var order: [String] = []
         var rows: [String: DaySummary] = [:]

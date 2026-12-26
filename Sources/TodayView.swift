@@ -6,6 +6,7 @@ struct TodayView: View {
 
     @State private var showSettings = false
     @State private var showDays = false
+    @State private var showSizeMenu = false
 
     private let paperSizes = ["A5_ON_A4", "A4", "A5"]
 
@@ -25,12 +26,34 @@ struct TodayView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(Theme.accent)
+                HStack(spacing: 9) {
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(Theme.accent)
+                    }
+                    if let info = Signing.current {
+                        Button {
+                            showSettings = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(info.isCritical ? Theme.bad : Theme.good)
+                                    .frame(width: 6, height: 6)
+                                Text(info.shortText)
+                                    .font(.system(size: 11, weight: .heavy))
+                                    .foregroundColor(info.isCritical ? Theme.bad : Theme.good)
+                                    .lineLimit(1)
+                            }
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background((info.isCritical ? Theme.bad : Theme.good).opacity(0.12))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
             ToolbarItem(placement: .principal) {
@@ -71,6 +94,11 @@ struct TodayView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showSizeMenu) {
+            MenuSheet(title: "مقاس الورق", items: paperItems) { picked in
+                today.size = picked
+            }
         }
         .sheet(item: $today.result) { result in
             PrintResultView(result: result)
@@ -469,12 +497,9 @@ struct TodayView: View {
                             .foregroundColor(Theme.accent)
                     }
                     Spacer(minLength: 4)
-                    Menu {
-                        ForEach(paperSizes, id: \.self) { size in
-                            Button(paperLabel(size)) {
-                                today.size = size
-                            }
-                        }
+                    Button {
+                        Haptic.tap()
+                        showSizeMenu = true
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "doc.on.doc")
@@ -491,7 +516,7 @@ struct TodayView: View {
                         .background(Theme.soft)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
-                        .environment(\.layoutDirection, .rightToLeft)
+                    .buttonStyle(.plain)
                 }
                 Button {
                     Task { await printSelected() }
@@ -536,6 +561,12 @@ struct TodayView: View {
             return "\(Format.dayLabel(raw)) · \(parts[2])/\(parts[1])/\(parts[0])"
         }
         return raw.isEmpty ? "النهاردة" : raw
+    }
+
+    private var paperItems: [MenuSheetItem] {
+        paperSizes.map { size in
+            MenuSheetItem(id: size, title: paperLabel(size), icon: "doc.on.doc", isOn: size == today.size)
+        }
     }
 
     private func paperLabel(_ size: String) -> String {

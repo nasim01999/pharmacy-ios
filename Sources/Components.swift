@@ -294,3 +294,82 @@ struct CheckBox: View {
         .frame(width: side, height: side)
     }
 }
+
+
+// MARK: - شيت اختيار (بدل Menu بتاعة النظام)
+
+struct MenuSheetItem: Identifiable {
+    var id: String
+    var title: String
+    var icon: String? = nil
+    var tint: Color = Theme.ink
+    var isOn: Bool = false
+}
+
+/// قايمة خيارات بترسمها SwiftUI نفسها، عشان العربي يطلع صح على أي جهاز
+struct MenuSheet: View {
+    var title: String
+    var items: [MenuSheetItem]
+    var onPick: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 8) {
+                    ForEach(items) { item in
+                        Button {
+                            dismiss()
+                            onPick(item.id)
+                        } label: {
+                            HStack(spacing: 10) {
+                                if let icon = item.icon {
+                                    Image(systemName: icon)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundColor(item.tint)
+                                        .frame(width: 22, alignment: .center)
+                                }
+                                Text(item.title)
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundColor(item.tint)
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                if item.isOn {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .heavy))
+                                        .foregroundColor(Theme.accent)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("تم") { dismiss() }
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(Theme.accent)
+                }
+            }
+        }
+        .presentationDetents([.height(detentHeight)])
+        .presentationDragIndicator(.visible)
+    }
+
+    /// ارتفاع الشيت على قد عدد الخيارات، مش شيت كبير فاضي
+    private var detentHeight: CGFloat {
+        min(520, 130 + CGFloat(max(1, items.count)) * 62)
+    }
+}

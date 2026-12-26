@@ -277,6 +277,14 @@ struct RowEditor: View {
     let units: [String]
     let onDelete: () -> Void
 
+    @State private var showUnits = false
+
+    private var unitItems: [MenuSheetItem] {
+        units.map { unit in
+            MenuSheetItem(id: unit, title: unit, isOn: unit == row.type)
+        }
+    }
+
     var body: some View {
         Card(padding: 11) {
             VStack(alignment: .leading, spacing: 9) {
@@ -312,12 +320,9 @@ struct RowEditor: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         FieldLabel(text: "النوع")
-                        Menu {
-                            ForEach(units, id: \.self) { unit in
-                                Button(unit) {
-                                    row.type = unit
-                                }
-                            }
+                        Button {
+                            Haptic.tap()
+                            showUnits = true
                         } label: {
                             HStack(spacing: 4) {
                                 Text(row.type)
@@ -338,7 +343,12 @@ struct RowEditor: View {
                                     .stroke(Theme.line, lineWidth: 1)
                             )
                         }
-                            .environment(\.layoutDirection, .rightToLeft)
+                        .buttonStyle(.plain)
+                        .sheet(isPresented: $showUnits) {
+                            MenuSheet(title: "النوع", items: unitItems) { picked in
+                                row.type = picked
+                            }
+                        }
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         FieldLabel(text: "سعر الوحدة")

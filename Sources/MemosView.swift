@@ -14,6 +14,7 @@ struct MemosView: View {
     @State private var selecting = false
     @State private var picked: Set<Int> = []
     @State private var batchSize = "A5_ON_A4"
+    @State private var showSizeMenu = false
     @State private var running = false
     @State private var batchError: String?
     @State private var outcome: BatchOutcome?
@@ -111,6 +112,11 @@ struct MemosView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView()
         }
+        .sheet(isPresented: $showSizeMenu) {
+            MenuSheet(title: "مقاس الورق", items: paperItems) { picked in
+                batchSize = picked
+            }
+        }
     }
 
     /// تحذير أحمر لما الصلاحية تفضل يومين أو أقل
@@ -163,10 +169,9 @@ struct MemosView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundColor(Theme.accent)
                     Spacer(minLength: 4)
-                    Menu {
-                        ForEach(["A5_ON_A4", "A4", "A5"], id: \.self) { size in
-                            Button(paperLabel(size)) { batchSize = size }
-                        }
+                    Button {
+                        Haptic.tap()
+                        showSizeMenu = true
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "doc.on.doc")
@@ -182,7 +187,7 @@ struct MemosView: View {
                         .background(Theme.soft)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
-                        .environment(\.layoutDirection, .rightToLeft)
+                    .buttonStyle(.plain)
                 }
                 Button {
                     Task { await runBatch() }
@@ -210,6 +215,12 @@ struct MemosView: View {
 
     private var allPicked: Bool {
         !store.memos.isEmpty && store.memos.allSatisfy { picked.contains($0.id) }
+    }
+
+    private var paperItems: [MenuSheetItem] {
+        ["A5_ON_A4", "A4", "A5"].map { size in
+            MenuSheetItem(id: size, title: paperLabel(size), icon: "doc.on.doc", isOn: size == batchSize)
+        }
     }
 
     private func paperLabel(_ size: String) -> String {
