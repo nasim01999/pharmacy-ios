@@ -177,15 +177,22 @@ struct SkeletonCard: View {
 struct Tag: View {
     var text: String
     var color: Color = Theme.warn
+    var icon: String? = nil
 
     var body: some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .heavy))
-            .foregroundColor(color)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.12))
-            .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+        HStack(spacing: 3) {
+            if let icon = icon {
+                Image(systemName: icon)
+                    .font(.system(size: 8.5, weight: .heavy))
+            }
+            Text(text)
+                .font(.system(size: 10.5, weight: .heavy))
+        }
+        .foregroundColor(color)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .background(color.opacity(0.12))
+        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
     }
 }
 

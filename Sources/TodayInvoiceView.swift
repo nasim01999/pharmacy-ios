@@ -92,7 +92,9 @@ struct TodayInvoiceView: View {
                 HStack(spacing: 7) {
                     NumberBadge(text: "#\(detail.number == 0 ? number : detail.number)")
                     if detail.printed {
-                        Tag(text: detail.printedTag, color: detail.changedAfterPrint ? Theme.warn : Theme.good)
+                        Tag(text: detail.printedTag,
+                            color: detail.changedAfterPrint ? Theme.warn : Theme.good,
+                            icon: "checkmark")
                     }
                     if detail.isEdited { Tag(text: "اتعدّلت", color: Theme.warn) }
                     if !detail.review.isEmpty { Tag(text: "راجع") }
@@ -161,7 +163,7 @@ struct TodayInvoiceView: View {
                         .foregroundColor(Theme.bad)
                     Spacer(minLength: 0)
                 }
-                Text("فيها سطر «مبيعات غير مشفّرة». بدّله بصنف حقيقي أو امسحه، والحجز هيتشال لوحده.")
+                Text("فيها سطر «مبيعات غير مشفّرة»، مش هتتطبع.")
                     .font(.system(size: 12))
                     .foregroundColor(Theme.ink.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
@@ -248,7 +250,7 @@ struct TodayInvoiceView: View {
                         .foregroundColor(Theme.warn)
                     Spacer(minLength: 0)
                 }
-                Text("الورقة اللي طلعت قبل التعديل مش فيها التغيير. اطبعها تاني عشان اللي في إيدك يبقى زي اللي في السجل.")
+                Text("الورقة اللي طلعت قبل التعديل مش فيها التغيير.")
                     .font(.system(size: 12))
                     .foregroundColor(Theme.ink.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
@@ -300,10 +302,6 @@ struct TodayInvoiceView: View {
                         Spacer(minLength: 0)
                     }
                 }
-                Text("المراجعة دي من البرنامج على الكمبيوتر. لو الحقل غلط، عدّله هناك قبل الطباعة.")
-                    .font(.system(size: 11))
-                    .foregroundColor(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }

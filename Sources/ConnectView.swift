@@ -17,22 +17,10 @@ struct ConnectView: View {
                 header
                 connectCard
                 if let error = session.error, !error.isEmpty {
-                    VStack(spacing: 6) {
-                        Banner(kind: .bad, text: error)
-                        if !hintForError.isEmpty {
-                            Text(hintForError)
-                                .font(.system(size: 12))
-                                .foregroundColor(Theme.muted)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.horizontal, 4)
-                        }
-                    }
+                    Banner(kind: .bad, text: error)
                 }
                 scanButton
                 if !session.saved.isEmpty { savedCard }
-                hintCard
             }
             .padding(.horizontal, 16)
             .padding(.top, 24)
@@ -191,39 +179,6 @@ struct ConnectView: View {
                     }
                 }
             }
-        }
-    }
-
-    private var hintCard: some View {
-        Card(padding: 14) {
-            VStack(alignment: .leading, spacing: 7) {
-                HStack(spacing: 6) {
-                    Image(systemName: "lightbulb.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(Theme.warn)
-                    Text("قبل ما تتصل")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundColor(Theme.ink)
-                }
-                Text("1. البرنامج مفتوح على الكمبيوتر، وسيرفر الموبايل متشغّل: الإعدادات ← متقدّم ← الموبايل.\n2. الموبايل والكمبيوتر على نفس شبكة الواي فاي.\n3. لو الكاميرا مسموحة، امسح الـ QR وهيدخل لوحده.")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(Theme.muted)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .lineSpacing(3)
-            }
-        }
-    }
-
-    /// كل حالة ليها نص مختلف: الكمبيوتر مردش / الكود مرفوض / حاجة تانية
-    private var hintForError: String {
-        switch session.errorKind {
-        case .network:
-            return "الكمبيوتر مردش خالص. اتأكد إنك على نفس الواي فاي، وإن البرنامج مفتوح وسيرفر الموبايل متشغّل."
-        case .auth:
-            return "الكمبيوتر رد، بس الكود مش مقبول. الكود هو اللي في نافذة «الموبايل» جوه البرنامج، أو امسح الـ QR من جديد."
-        default:
-            return ""
         }
     }
 

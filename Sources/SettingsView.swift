@@ -19,7 +19,6 @@ struct SettingsView: View {
                     serverCard
                     expiryCard
                     actionsCard
-                    helpCard
                     aboutCard
                 }
                 .padding(.horizontal, 14)
@@ -121,19 +120,6 @@ struct SettingsView: View {
                 }
             }
             .buttonStyle(SoftButtonStyle())
-        }
-    }
-
-    private var helpCard: some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                SectionLabel(text: "لو حصلت مشكلة")
-                Text("• «مش قادر أوصل للكمبيوتر»: اتأكد إن البرنامج مفتوح وسيرفر الموبايل متشغّل، وإنك على نفس الواي فاي. جرّب تقفل الواي فاي وتفتحه تاني.\n• «كود الدخول غلط»: الكود اللي في نافذة «الموبايل» جوه البرنامج، أو امسح الـ QR من جديد.\n• أول مرة بيسأل عن «الشبكة المحلية»: لازم تختار السماح، من غيره التطبيق مش هيقدر يوصل للكمبيوتر.\n• بره شبكة الصيدلية: نفس التطبيق بيشتغل لو الكمبيوتر والموبايل على Tailscale، والعنوان بيبقى عنوان الـ Tailscale.")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(Theme.muted)
-                    .lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
     }
 

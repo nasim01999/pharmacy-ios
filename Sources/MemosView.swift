@@ -182,6 +182,7 @@ struct MemosView: View {
                         .background(Theme.soft)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
+                        .environment(\.layoutDirection, .rightToLeft)
                 }
                 Button {
                     Task { await runBatch() }
@@ -441,6 +442,9 @@ struct MemoCard: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(Theme.muted)
                     Spacer(minLength: 4)
+                    if memo.printed {
+                        Tag(text: "تم الطباعة", color: Theme.good, icon: "checkmark")
+                    }
                     Text("\(Format.money(memo.net)) ج")
                         .font(.system(size: 15, weight: .heavy))
                         .foregroundColor(Theme.accent)

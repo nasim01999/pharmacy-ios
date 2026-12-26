@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum Route: Hashable {
     case ticket(Int)
@@ -18,6 +19,12 @@ final class Router: ObservableObject {
 @main
 struct PharmacyMobileApp: App {
     @StateObject private var session = Session()
+
+    init() {
+        // قوائم النظام (Menu) بتترسم باتجاه لغة الجهاز مش باتجاه التطبيق،
+        // فبنفرض الاتجاه العربي على UIKit مرة واحدة من أول التشغيل.
+        UIView.appearance().semanticContentAttribute = .forceRightToLeft
+    }
 
     var body: some Scene {
         WindowGroup {

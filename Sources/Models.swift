@@ -41,6 +41,10 @@ struct Memo: Identifiable, Equatable {
     var total: Double = 0
     var discount: Double = 0
     var isReturn = false
+    // بتيجي من البرنامج على الكمبيوتر لما الفاتورة دي اتعملت واتطبعت قبل كده
+    var printed = false
+    var printedAt = ""
+    var invoiceNumber = 0
 
     init(json: [String: Any] = [:]) {
         id = jInt(json["id"])
@@ -51,6 +55,9 @@ struct Memo: Identifiable, Equatable {
         total = jDbl(json["total"])
         discount = jDbl(json["discount"])
         isReturn = jBool(json["is_return"])
+        printedAt = jStr(json["printed_at"])
+        printed = jBool(json["printed"]) || !printedAt.isEmpty
+        invoiceNumber = jInt(json["number"])
     }
 }
 
@@ -204,6 +211,8 @@ struct HistoryItem: Identifiable, Equatable {
     var time = ""
     var total: Double = 0
     var exists = false
+    var printed = false
+    var printedAt = ""
 
     var id: Int { number }
 
@@ -214,6 +223,8 @@ struct HistoryItem: Identifiable, Equatable {
         time = jStr(json["time"])
         total = jDbl(json["total"])
         exists = jBool(json["exists"])
+        printedAt = jStr(json["printed_at"])
+        printed = jBool(json["printed"]) || !printedAt.isEmpty
     }
 }
 

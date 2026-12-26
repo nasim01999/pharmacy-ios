@@ -111,4 +111,30 @@ enum Format {
         let h12 = hour % 12 == 0 ? 12 : hour % 12
         return "\(dateBits[2])/\(dateBits[1]) · \(h12):\(String(format: "%02d", minute)) \(suffix)"
     }
+
+    /// «2026-12-24» -> «النهاردة» / «امبارح» / «الأربعاء 24 ديسمبر»
+    static func dayLabel(_ raw: String) -> String {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parts = text.split(separator: "-")
+        guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else {
+            return text
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Locale(identifier: "ar_EG")
+        var bits = DateComponents()
+        bits.year = year
+        bits.month = month
+        bits.day = day
+        guard let date = calendar.date(from: bits) else { return text }
+        if calendar.isDateInToday(date) { return "النهاردة" }
+        if calendar.isDateInYesterday(date) { return "امبارح" }
+        let weekdays = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"]
+        let months = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو",
+                      "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"]
+        let weekday = calendar.component(.weekday, from: date)
+        let name = weekdays[max(0, min(6, weekday - 1))]
+        let monthName = months[max(0, min(11, month - 1))]
+        let sameYear = calendar.component(.year, from: Date()) == year
+        return sameYear ? "\(name) \(day) \(monthName)" : "\(name) \(day) \(monthName) \(year)"
+    }
 }

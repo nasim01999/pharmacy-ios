@@ -104,7 +104,8 @@ final class Session: ObservableObject {
         do {
             info = try await probe.ping()
         } catch {
-            let text = message(for: error)
+            let apiText = (error as? ApiError)?.message ?? ""
+            let text = apiText.isEmpty ? "مفيش رد من الكمبيوتر." : apiText
             connecting = false
             if !silent {
                 self.error = text

@@ -90,9 +90,6 @@ struct GeneralEditView: View {
                         .foregroundColor(Theme.warn)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("عدّل الكمية أو النوع أو السعر، وبعدين اطبع من الكمبيوتر.")
-                    .font(.system(size: 12))
-                    .foregroundColor(Theme.muted)
             }
         }
     }
@@ -341,6 +338,7 @@ struct RowEditor: View {
                                     .stroke(Theme.line, lineWidth: 1)
                             )
                         }
+                            .environment(\.layoutDirection, .rightToLeft)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         FieldLabel(text: "سعر الوحدة")

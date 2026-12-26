@@ -115,10 +115,10 @@ struct TodayInvoice: Identifiable {
         held = jBool(json["held"])
     }
 
-    /// «اتطبع 18:22» أو «اتطبع» لو الوقت مش موجود
+    /// «تم الطباعة · 18:22» أو «تم الطباعة» لو الوقت مش موجود
     var printedTag: String {
         let clock = Format.clock(printedAt)
-        return clock.isEmpty ? "اتطبع" : "اتطبع \(clock)"
+        return clock.isEmpty ? "تم الطباعة" : "تم الطباعة · \(clock)"
     }
 
     var companyLine: String {
@@ -219,6 +219,38 @@ struct TodayData {
     var reviewCount: Int { review.count }
 
     var heldCount: Int { invoices.filter { $0.held }.count }
+
+    var printedCount: Int { invoices.filter { $0.printed }.count }
+
+    var waitingCount: Int { invoices.filter { !$0.printed && !$0.held }.count }
+}
+
+// MARK: - يوم في قايمة الأيام
+
+struct DaySummary: Identifiable, Equatable {
+    var date = ""
+    var count = 0
+    var total: Double = 0
+    var printed = 0
+    var unprinted = 0
+
+    var id: String { date }
+
+    init(date: String = "", count: Int = 0, total: Double = 0, printed: Int = 0, unprinted: Int = 0) {
+        self.date = date
+        self.count = count
+        self.total = total
+        self.printed = printed
+        self.unprinted = unprinted
+    }
+
+    var label: String { Format.dayLabel(date) }
+
+    /// «3 مستنية» — بتظهر بس لما يبقى فيه فواتير مطبوعة فعلاً في اليوم ده
+    var waitingText: String {
+        guard unprinted > 0, printed > 0 else { return "" }
+        return unprinted == 1 ? "واحدة مستنية" : "\(unprinted) مستنية"
+    }
 }
 
 // MARK: - تعديل الفاتورة
@@ -379,7 +411,7 @@ struct InvoiceDetail {
 
     var printedTag: String {
         let clock = Format.clock(printedAt)
-        return clock.isEmpty ? "اتطبع" : "اتطبع \(clock)"
+        return clock.isEmpty ? "تم الطباعة" : "تم الطباعة · \(clock)"
     }
 
     var isEdited: Bool { !editedAt.isEmpty }
@@ -425,10 +457,11 @@ struct PrintResult: Identifiable {
 
 extension ApiClient {
 
-    /// يوم التحويل. من غير date = النهاردة على الكمبيوتر.
-    func today(manual: Bool = true) async throws -> TodayData {
+    /// يوم التحويل. من غير day = النهاردة على الكمبيوتر، وبـ day = اليوم اللي المستخدم اختاره.
+    func today(day: String = "", manual: Bool = true) async throws -> TodayData {
         var query: [String: String] = [:]
         if manual { query["manual"] = "1" }
+        if !day.isEmpty { query["date"] = day }
         let data = try await call("/api/today", query: query)
         return TodayData(json: data)
     }
@@ -473,28 +506,104 @@ final class TodayStore: ObservableObject {
     @Published var result: PrintResult?
     @Published var printError: String?
 
+    /// فاضي = النهاردة، وغير كده YYYY-MM-DD ليوم قديم اختاره من قايمة الأيام
+    @Published var day = ""
+    @Published var days: [DaySummary] = []
+
+    var isToday: Bool { day.isEmpty }
+
+    var dayLabel: String { day.isEmpty ? "النهاردة" : Format.dayLabel(day) }
+
     func load(api: ApiClient, quiet: Bool = false) async {
         if !quiet { state = .loading }
         do {
-            let fresh = try await api.today()
+            let fresh = try await api.today(day: day)
+            if !day.isEmpty && !fresh.date.isEmpty && fresh.date != day {
+                // الكمبيوتر رجّع يوم تاني: نسخته قديمة وبتتجاهل تاريخ اليوم
+                data = nil
+                state = .failed("البرنامج على الكمبيوتر مش بيرجّع الأيام القديمة. حدّثه.")
+                return
+            }
             data = fresh
             state = .loaded
             // المحدد بيتصفّى من اللي مش موجود خلاص
             let numbers = Set(fresh.invoices.map { $0.number })
             selected = selected.intersection(numbers)
+            if day.isEmpty { rememberToday(fresh) }
         } catch {
             if Task.isCancelled { return }
             state = .failed(message(for: error))
         }
     }
 
+    /// يبدّل اليوم ويعيد التحميل (فاضي = النهاردة)
+    func open(day newDay: String, api: ApiClient) async {
+        if day == newDay { return }
+        day = newDay
+        data = nil
+        selected = []
+        company = ""
+        printError = nil
+        state = .loading
+        await load(api: api)
+    }
+
+    /// قايمة الأيام اللي فيها فواتير، من السجل نفسه (الأحدث الأول)
+    func loadDays(api: ApiClient) async {
+        guard let items = try? await api.history(limit: 400) else { return }
+        var order: [String] = []
+        var rows: [String: DaySummary] = [:]
+        for item in items {
+            let key = TodayStore.dayKey(item)
+            guard !key.isEmpty else { continue }
+            if rows[key] == nil {
+                rows[key] = DaySummary(date: key)
+                order.append(key)
+            }
+            rows[key]?.count += 1
+            rows[key]?.total += item.total
+            if item.printed {
+                rows[key]?.printed += 1
+            } else {
+                rows[key]?.unprinted += 1
+            }
+        }
+        if let data = data, !data.date.isEmpty, rows[data.date] == nil {
+            rows[data.date] = DaySummary(date: data.date, count: data.count, total: data.total)
+            order.insert(data.date, at: 0)
+        }
+        days = order.compactMap { rows[$0] }.sorted { $0.date > $1.date }
+    }
+
+    /// تاريخ السجل: يا «YYYY-MM-DD» جاهز، يا أول ١٠ حروف من الوقت
+    static func dayKey(_ item: HistoryItem) -> String {
+        let date = item.date.trimmingCharacters(in: .whitespacesAndNewlines)
+        if date.count == 10 && date.split(separator: "-").count == 3 { return date }
+        let stamp = item.time.trimmingCharacters(in: .whitespacesAndNewlines)
+        return stamp.count >= 10 ? String(stamp.prefix(10)) : ""
+    }
+
+    private func rememberToday(_ data: TodayData) {
+        guard !data.date.isEmpty else { return }
+        if let index = days.firstIndex(where: { $0.date == data.date }) {
+            days[index].count = data.count
+            days[index].total = data.total
+            days[index].printed = data.printedCount
+            days[index].unprinted = data.waitingCount
+        } else {
+            days.insert(DaySummary(date: data.date, count: data.count, total: data.total,
+                                   printed: data.printedCount, unprinted: data.waitingCount), at: 0)
+        }
+    }
+
     /// رسالة مفهومة: المسار مش موجود يعني البرنامج على الكمبيوتر قديم
     func message(for error: Error) -> String {
-        guard let apiError = error as? ApiError else { return "مش قادر أجيب فواتير النهاردة" }
+        let generic = day.isEmpty ? "مش قادر أجيب فواتير النهاردة" : "مش قادر أجيب فواتير اليوم ده"
+        guard let apiError = error as? ApiError else { return generic }
         if apiError.code == "not_found" || (apiError.status == 404 && apiError.code.isEmpty) {
-            return "شاشة اليوم محتاجة نسخة أحدث من البرنامج على الكمبيوتر (1.0.39 أو أحدث). حدّث البرنامج، وبعدين اعمل تحديث هنا."
+            return "شاشة اليوم محتاجة نسخة 1.0.39 أو أحدث من البرنامج على الكمبيوتر."
         }
-        return apiError.message.isEmpty ? "مش قادر أجيب فواتير النهاردة" : apiError.message
+        return apiError.message.isEmpty ? generic : apiError.message
     }
 
     var visibleInvoices: [TodayInvoice] {

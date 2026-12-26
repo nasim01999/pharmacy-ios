@@ -128,7 +128,7 @@ final class ApiClient {
         case .timedOut:
             return "الكمبيوتر مش بيرد. اتأكد إن البرنامج مفتوح وسيرفر الموبايل شغال."
         case .notConnectedToInternet:
-            return "مش قادر أوصل للكمبيوتر. اتأكد إنك على نفس الواي فاي، وإن التطبيق مسموح له بالشبكة المحلية (الإعدادات ← فاتورة)."
+            return "مش قادر أوصل للكمبيوتر. اتأكد إنك على نفس الواي فاي."
         case .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
              .cannotLoadFromNetwork, .dnsLookupFailed:
             return "مش قادر أوصل للكمبيوتر. اتأكد إنك على نفس الواي فاي وإن العنوان صح."

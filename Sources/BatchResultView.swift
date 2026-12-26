@@ -114,7 +114,7 @@ struct BatchResultView: View {
                             .foregroundColor(Theme.warn)
                         Spacer(minLength: 0)
                     }
-                    Text("الفاتورة دي اتعملت على الكمبيوتر بس مش هتتطبع، لأن فيها سطر «مبيعات غير مشفّرة». افتحها، بدّل السطر بإيدك، وبعدين اطبعها.")
+                    Text("مش هتتطبع: فيها سطر «مبيعات غير مشفّرة».")
                         .font(.system(size: 12))
                         .foregroundColor(Theme.ink.opacity(0.85))
                         .fixedSize(horizontal: false, vertical: true)

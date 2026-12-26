@@ -87,6 +87,9 @@ struct HistoryView: View {
                     }
                     Spacer(minLength: 0)
                     VStack(alignment: .trailing, spacing: 6) {
+                        if item.printed {
+                            Tag(text: "تم الطباعة", color: Theme.good, icon: "checkmark")
+                        }
                         Text("\(Format.money(item.total)) ج")
                             .font(.system(size: 14.5, weight: .heavy))
                             .foregroundColor(Theme.accent)
@@ -109,6 +112,7 @@ struct HistoryView: View {
                                     .font(.system(size: 18, weight: .semibold))
                                     .foregroundColor(Theme.accent)
                             }
+                                .environment(\.layoutDirection, .rightToLeft)
                         }
                     }
                 }

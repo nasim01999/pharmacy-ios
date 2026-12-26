@@ -84,7 +84,7 @@ struct EditInvoiceView: View {
                         .foregroundColor(Theme.bad)
                     Spacer(minLength: 0)
                 }
-                Text("فيها سطر «مبيعات غير مشفّرة» ومش هتتطبع. بدّله بصنف حقيقي أو امسحه، والحجز هيتشال لما تحفظ.")
+                Text("فيها سطر «مبيعات غير مشفّرة»، مش هتتطبع.")
                     .font(.system(size: 12))
                     .foregroundColor(Theme.ink.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)

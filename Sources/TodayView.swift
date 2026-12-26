@@ -5,6 +5,7 @@ struct TodayView: View {
     @EnvironmentObject var today: TodayStore
 
     @State private var showSettings = false
+    @State private var showDays = false
 
     private let paperSizes = ["A5_ON_A4", "A4", "A5"]
 
@@ -74,6 +75,14 @@ struct TodayView: View {
         .sheet(item: $today.result) { result in
             PrintResultView(result: result)
         }
+        .sheet(isPresented: $showDays) {
+            DaysSheet(days: today.days, selected: today.day) { picked in
+                Task {
+                    guard let api = session.api else { return }
+                    await today.open(day: picked, api: api)
+                }
+            }
+        }
         .navigationDestination(for: Int.self) { number in
             TodayInvoiceView(number: number)
         }
@@ -83,18 +92,21 @@ struct TodayView: View {
 
     @ViewBuilder
     private var content: some View {
+        dayBar
         if let data = today.data {
             summaryCard(data)
-            if !data.watch.on { watchCard(data) }
-            if !data.problems.isEmpty { problemsCard(data.problems) }
-            if !data.unknown.isEmpty { unknownCard(data.unknown) }
-            if data.reviewCount > 0 { reviewCard(data) }
+            if today.isToday && !data.watch.on { watchCard(data) }
+            if today.isToday && !data.problems.isEmpty { problemsCard(data.problems) }
+            if today.isToday && !data.unknown.isEmpty { unknownCard(data.unknown) }
+            if today.isToday && data.reviewCount > 0 { reviewCard(data) }
             if data.invoices.isEmpty {
                 EmptyCard(icon: "sun.haze",
-                          title: "مفيش فواتير اتحوّلت النهاردة",
-                          hint: data.watch.on
-                                ? "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
-                                : "ومراقبة المجلد متوقفة كمان، فمفيش حاجة بتتحوّل لوحدها.")
+                          title: today.isToday ? "مفيش فواتير اتحوّلت النهاردة" : "مفيش فواتير في اليوم ده",
+                          hint: today.isToday
+                                ? (data.watch.on
+                                   ? "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
+                                   : "ومراقبة المجلد متوقفة كمان، فمفيش حاجة بتتحوّل لوحدها.")
+                                : "")
             } else {
                 if data.companies.count > 1 { chips(data.companies) }
                 selectRow
@@ -114,6 +126,52 @@ struct TodayView: View {
             SkeletonCard(lines: 2)
             SkeletonCard(lines: 4)
             SkeletonCard(lines: 3)
+        }
+    }
+
+    /// شريط اليوم: بيفتح قايمة الأيام، ولو على يوم قديم بيظهر زرار رجوع للنهاردة
+    private var dayBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                Task {
+                    if let api = session.api { await today.loadDays(api: api) }
+                    showDays = true
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 12, weight: .bold))
+                    Text(today.dayLabel)
+                        .font(.system(size: 13, weight: .bold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .heavy))
+                }
+                .foregroundColor(Theme.accent)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 8)
+                .background(Theme.accent.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            if !today.isToday {
+                Button {
+                    Task {
+                        guard let api = session.api else { return }
+                        await today.open(day: "", api: api)
+                    }
+                } label: {
+                    Text("النهاردة")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Theme.soft)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -202,7 +260,7 @@ struct TodayView: View {
                         .foregroundColor(Theme.bad)
                     Spacer(minLength: 0)
                 }
-                Text("البرنامج مش بيتابع مجلد التحويل، فالفواتير الجديدة مش هتتحوّل لوحدها. في البرنامج على الكمبيوتر: زرار «وضع» جنب زرار تحميل الـ PDF فوق، واختار الوضع الصامت. وبعدين اعمل تحديث هنا.")
+                Text("البرنامج مش بيتابع مجلد التحويل، فالفواتير الجديدة مش هتتحوّل لوحدها.")
                     .font(.system(size: 12.5))
                     .foregroundColor(Theme.ink.opacity(0.85))
                     .fixedSize(horizontal: false, vertical: true)
@@ -315,10 +373,6 @@ struct TodayView: View {
                     Text("\(data.reviewCount) فاتورة محتاجة مراجعة")
                         .font(.system(size: 13.5, weight: .heavy))
                         .foregroundColor(Theme.warn)
-                    Text("افتح الفاتورة وشوف الحقول اللي عليها علامة «راجع» قبل ما تطبع.")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(Theme.muted)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
@@ -437,6 +491,7 @@ struct TodayView: View {
                         .background(Theme.soft)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
+                        .environment(\.layoutDirection, .rightToLeft)
                 }
                 Button {
                     Task { await printSelected() }
@@ -477,7 +532,9 @@ struct TodayView: View {
 
     private func dayText(_ raw: String) -> String {
         let parts = raw.split(separator: "-")
-        if parts.count == 3 { return "النهاردة · \(parts[2])/\(parts[1])/\(parts[0])" }
+        if parts.count == 3 {
+            return "\(Format.dayLabel(raw)) · \(parts[2])/\(parts[1])/\(parts[0])"
+        }
         return raw.isEmpty ? "النهاردة" : raw
     }
 
@@ -544,9 +601,9 @@ struct TodayInvoiceRow: View {
                             if invoice.held {
                                 Tag(text: "محتجز", color: Theme.bad)
                             } else if invoice.printed && invoice.changedAfterPrint {
-                                Tag(text: "اتطبع · اتعدّلت", color: Theme.warn)
+                                Tag(text: "تم الطباعة · اتعدّلت", color: Theme.warn, icon: "checkmark")
                             } else if invoice.printed {
-                                Tag(text: invoice.printedTag, color: Theme.good)
+                                Tag(text: invoice.printedTag, color: Theme.good, icon: "checkmark")
                             } else if !invoice.editedAt.isEmpty {
                                 Tag(text: "اتعدّلت", color: Theme.warn)
                             } else if invoice.auto {
@@ -642,5 +699,81 @@ struct PrintResultView: View {
 
     private func numbersText(_ numbers: [Int]) -> String {
         numbers.map { "#\($0)" }.joined(separator: " · ")
+    }
+}
+
+// MARK: - قايمة الأيام
+
+struct DaysSheet: View {
+    let days: [DaySummary]
+    let selected: String
+    let onPick: (String) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 8) {
+                    if days.isEmpty {
+                        EmptyCard(icon: "calendar", title: "مفيش أيام في السجل")
+                    }
+                    ForEach(days) { day in
+                        Button {
+                            onPick(day.date)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(day.label)
+                                        .font(.system(size: 14, weight: .bold))
+                                        .foregroundColor(Theme.ink)
+                                    Text("\(day.count) فاتورة · \(Format.money(day.total)) ج")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundColor(Theme.muted)
+                                }
+                                Spacer(minLength: 0)
+                                if !day.waitingText.isEmpty {
+                                    Text(day.waitingText)
+                                        .font(.system(size: 10.5, weight: .heavy))
+                                        .foregroundColor(Theme.accent)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Theme.accent.opacity(0.12))
+                                        .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
+                                }
+                                if isPicked(day) {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .heavy))
+                                        .foregroundColor(Theme.accent)
+                                }
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Theme.card)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 12)
+            }
+            .background(Theme.bg.ignoresSafeArea())
+            .navigationTitle("الأيام")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("تم") { dismiss() }
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundColor(Theme.accent)
+                }
+            }
+        }
+    }
+
+    private func isPicked(_ day: DaySummary) -> Bool {
+        if selected.isEmpty { return day.date == days.first?.date }
+        return day.date == selected
     }
 }
