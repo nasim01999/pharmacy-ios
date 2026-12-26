@@ -305,7 +305,10 @@ struct EditInvoiceView: View {
 
     private func validate() -> [EditProblem] {
         var found: [EditProblem] = []
-        if patient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        // الاسم مطلوب بس لو كان موجود أصلاً أو اتغيّر — مش بنمنعه يعدّل الأصناف بس
+        let nameNow = patient.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nameBefore = original.patient.trimmingCharacters(in: .whitespacesAndNewlines)
+        if nameNow.isEmpty && (patientChanged || !nameBefore.isEmpty) {
             var problem = EditProblem()
             problem.field = "patient"
             problem.message = "اسم المريض مطلوب"
@@ -327,7 +330,7 @@ struct EditInvoiceView: View {
                 problem.message = "اكتب اسم الصنف"
                 found.append(problem)
             }
-            if !(Format.number(row.qty) > 0) {
+            if row.quantityInvalid {
                 var problem = EditProblem()
                 problem.row = rowNumber
                 problem.field = "qty"
@@ -378,8 +381,11 @@ struct EditInvoiceView: View {
         } catch let apiError as ApiError {
             saving = false
             problems = apiError.fields
+            if apiError.isUnauthorized {
+                session.handleUnauthorized()
+            }
             if apiError.code == "not_found" {
-                errorText = "التعديل محتاج نسخة أحدث من البرنامج على الكمبيوتر (1.0.39 أو أحدث)."
+                errorText = "التعديل محتاج نسخة أحدث من البرنامج على الكمبيوتر (1.0.43 أو أحدث)."
             } else {
                 errorText = apiError.message.isEmpty ? "مش قادر أحفظ التعديل" : apiError.message
             }

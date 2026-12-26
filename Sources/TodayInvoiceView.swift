@@ -265,7 +265,7 @@ struct TodayInvoiceView: View {
                             Image(systemName: "printer.fill")
                                 .font(.system(size: 13, weight: .bold))
                         }
-                        Text("اطبعها تاني (A4)")
+                        Text("اطبعها تاني (\(PrintPrefs.label(PrintPrefs.size)))")
                     }
                 }
                 .buttonStyle(SoftButtonStyle(height: 44))
@@ -432,7 +432,7 @@ struct TodayInvoiceView: View {
         note = nil
         savedNote = nil
         do {
-            let message = try await api.printInvoice(number, size: "A4")
+            let message = try await api.printInvoice(number, size: PrintPrefs.size)
             noteKind = .ok
             note = message
             Haptic.success()
@@ -459,6 +459,14 @@ struct TodayInvoiceView: View {
             try data.write(to: url, options: .atomic)
             share = ShareItem(url: url)
             note = nil
+        } catch let apiError as ApiError where apiError.status == 404 || apiError.code == "not_found" {
+            // الملف مش موجود على الكمبيوتر: بنشيل الزرار بدل ما يفضل يفشل كل مرة
+            if var fresh = detail {
+                fresh.exists = false
+                detail = fresh
+            }
+            noteKind = .bad
+            note = "ملف الـ PDF مش موجود على الكمبيوتر."
         } catch {
             noteKind = .bad
             note = session.message(for: error)

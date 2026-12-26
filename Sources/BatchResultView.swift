@@ -77,7 +77,7 @@ struct BatchResultView: View {
         var bits: [String] = []
         if outcome.printed > 0 { bits.append("\(outcome.printed) فاتورة اتبعتت للطابعة") }
         if outcome.sheets > 0 { bits.append("\(outcome.sheets) ورقة") }
-        if !outcome.sizeLabel.isEmpty { bits.append(outcome.sizeLabel) }
+        if !outcome.requestedLabel.isEmpty { bits.append(outcome.requestedLabel) }
         if bits.isEmpty { return "راجع التفاصيل تحت." }
         return bits.joined(separator: " · ")
     }

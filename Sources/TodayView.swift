@@ -4,6 +4,9 @@ struct TodayView: View {
     @EnvironmentObject var session: Session
     @EnvironmentObject var today: TodayStore
 
+    /// التحديث التلقائي بيشتغل بس طول ما التاب ده هو المفتوح
+    var isActive: Bool = true
+
     @State private var showSettings = false
     @State private var showDays = false
     @State private var showSizeMenu = false
@@ -71,12 +74,18 @@ struct TodayView: View {
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
-                    Task { await load(quiet: true) }
+                    Task { await refreshNow() }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundColor(Theme.accent)
+                    ZStack {
+                        Circle()
+                            .fill(onlineColor.opacity(0.18))
+                            .frame(width: 22, height: 22)
+                        Circle()
+                            .fill(onlineColor)
+                            .frame(width: 9, height: 9)
+                    }
                 }
+                .buttonStyle(.plain)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -87,9 +96,16 @@ struct TodayView: View {
         .refreshable {
             await load(quiet: true)
         }
-        .task {
+        .task(id: isActive) {
+            today.session = session
             if today.state == .idle {
                 await load()
+            }
+            guard isActive else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if Task.isCancelled { return }
+                await tick()
             }
         }
         .sheet(isPresented: $showSettings) {
@@ -97,14 +113,14 @@ struct TodayView: View {
         }
         .sheet(isPresented: $showSizeMenu) {
             MenuSheet(title: "مقاس الورق", items: paperItems) { picked in
-                today.size = picked
+                today.setSize(picked)
             }
         }
-        .sheet(item: $today.result) { result in
-            PrintResultView(result: result)
+        .sheet(item: $today.result, onDismiss: { today.selected = [] }) { result in
+            PrintResultView(result: result, requestedSize: today.size)
         }
         .sheet(isPresented: $showDays) {
-            DaysSheet(days: today.days, selected: today.day) { picked in
+            DaysSheet(days: today.days, selected: today.isToday ? (today.data?.date ?? "") : today.day) { picked in
                 Task {
                     guard let api = session.api else { return }
                     await today.open(day: picked, api: api)
@@ -121,9 +137,13 @@ struct TodayView: View {
     @ViewBuilder
     private var content: some View {
         dayBar
+        if let stale = today.stale {
+            Banner(kind: .warn,
+                   text: (today.lastGoodText.isEmpty ? "" : "آخر تحديث \(today.lastGoodText) · ") + stale)
+        }
         if let data = today.data {
             summaryCard(data)
-            if today.isToday && !data.watch.on { watchCard(data) }
+            if today.isToday && data.hasWatch && !data.watch.on { watchCard(data) }
             if today.isToday && !data.problems.isEmpty { problemsCard(data.problems) }
             if today.isToday && !data.unknown.isEmpty { unknownCard(data.unknown) }
             if today.isToday && data.reviewCount > 0 { reviewCard(data) }
@@ -131,9 +151,11 @@ struct TodayView: View {
                 EmptyCard(icon: "sun.haze",
                           title: today.isToday ? "مفيش فواتير اتحوّلت النهاردة" : "مفيش فواتير في اليوم ده",
                           hint: today.isToday
-                                ? (data.watch.on
+                                ? (!data.hasWatch
                                    ? "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
-                                   : "ومراقبة المجلد متوقفة كمان، فمفيش حاجة بتتحوّل لوحدها.")
+                                   : (data.watch.on
+                                      ? "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
+                                      : "ومراقبة المجلد متوقفة كمان، فمفيش حاجة بتتحوّل لوحدها."))
                                 : "")
             } else {
                 if data.companies.count > 1 { chips(data.companies) }
@@ -214,7 +236,7 @@ struct TodayView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(Theme.ink)
                     Spacer(minLength: 4)
-                    if data.watch.on && !data.watch.mode.isEmpty {
+                    if data.hasWatch && data.watch.on && !data.watch.mode.isEmpty {
                         Text(data.watch.isSilent ? "صامت" : "عادي")
                             .font(.system(size: 10, weight: .heavy))
                             .foregroundColor(data.watch.isSilent ? Theme.good : Theme.muted)
@@ -229,14 +251,7 @@ struct TodayView: View {
                             .foregroundColor(Theme.muted)
                     }
                 }
-                HStack(alignment: .top, spacing: 0) {
-                    metric(value: "\(data.count)", title: "فاتورة اتحوّلت")
-                    Rectangle()
-                        .fill(Theme.line)
-                        .frame(width: 1, height: 38)
-                        .padding(.horizontal, 12)
-                    metric(value: "\(Format.money(data.total)) ج", title: "الإجمالي")
-                }
+                metric(value: "\(data.count)", title: "فاتورة اتحوّلت")
                 if data.heldCount > 0 {
                     HStack(spacing: 6) {
                         Image(systemName: "lock.fill")
@@ -519,7 +534,7 @@ struct TodayView: View {
                     .buttonStyle(.plain)
                 }
                 Button {
-                    Task { await printSelected() }
+                    Task { await printAction() }
                 } label: {
                     HStack(spacing: 6) {
                         if today.printing {
@@ -533,7 +548,7 @@ struct TodayView: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled(today.selectedCount == 0 || today.printing)
+                .disabled(printDisabled)
             }
             .padding(.horizontal, 14)
             .padding(.top, 8)
@@ -549,8 +564,43 @@ struct TodayView: View {
         return "تحديد غير المطبوعة (\(today.unprintedVisibleCount))"
     }
 
+    /// محدّد → «اطبع المحدد (n)»، ومفيش محدد → «اطبع اللي لسه (n)» بدوسة واحدة
     private var printTitle: String {
-        today.selectedCount == 0 ? "اطبع المحدد" : "اطبع المحدد (\(today.selectedCount))"
+        if today.selectedCount > 0 { return "اطبع المحدد (\(today.selectedCount))" }
+        if today.unprintedVisibleCount > 0 { return "اطبع اللي لسه (\(today.unprintedVisibleCount))" }
+        return "اطبع المحدد"
+    }
+
+    private var printDisabled: Bool {
+        today.printing || (today.selectedCount == 0 && today.unprintedVisibleCount == 0)
+    }
+
+    private var onlineColor: Color {
+        switch session.online {
+        case .some(true): return Theme.good
+        case .some(false): return Theme.bad
+        case .none: return Theme.muted
+        }
+    }
+
+    private func printAction() async {
+        if today.selectedCount == 0 { today.selectUnprinted() }
+        await printSelected()
+    }
+
+    private func refreshNow() async {
+        guard let api = session.api else { return }
+        Haptic.tap()
+        await session.checkOnline()
+        await today.load(api: api, quiet: true)
+    }
+
+    /// نبضة التحديث التلقائي: كل ١٠ ثواني طول ما الشاشة مفتوحة ومفيش شيت مفتوح
+    private func tick() async {
+        guard let api = session.api else { return }
+        guard !today.printing, today.result == nil, !showSettings, !showDays, !showSizeMenu else { return }
+        await session.checkOnline()
+        await today.load(api: api, quiet: true)
     }
 
     // MARK: - أدوات
@@ -598,6 +648,20 @@ struct TodayInvoiceRow: View {
     let selected: Bool
     let onToggle: () -> Void
 
+    /// أهم حالة في الفاتورة، واحدة بس، عشان الصف يفضل مرتب على شاشة صغيرة
+    @ViewBuilder
+    private var statusTag: some View {
+        if invoice.held {
+            Tag(text: "محتجز", color: Theme.bad)
+        } else if invoice.printed && invoice.changedAfterPrint {
+            Tag(text: "تم الطباعة · اتعدّلت", color: Theme.warn, icon: "checkmark")
+        } else if invoice.printed {
+            Tag(text: "تم الطباعة", color: Theme.good, icon: "checkmark")
+        } else if !invoice.printedKnown {
+            Tag(text: "؟", color: Theme.muted)
+        }
+    }
+
     var body: some View {
         Card(padding: 12) {
             HStack(alignment: .top, spacing: 10) {
@@ -623,23 +687,21 @@ struct TodayInvoiceRow: View {
                                 .foregroundColor(invoice.printed ? Theme.muted : Theme.accent)
                                 .lineLimit(1)
                         }
-                        HStack(spacing: 6) {
-                            Text(invoice.patient.isEmpty ? "بدون اسم" : invoice.patient)
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(invoice.patient.isEmpty || invoice.printed ? Theme.muted : Theme.ink)
-                                .lineLimit(1)
+                        Text(invoice.patient.isEmpty ? "بدون اسم" : invoice.patient)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(invoice.patient.isEmpty || invoice.printed ? Theme.muted : Theme.ink)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                        HStack(spacing: 5) {
+                            statusTag
                             if !invoice.review.isEmpty { Tag(text: "راجع") }
-                            if invoice.held {
-                                Tag(text: "محتجز", color: Theme.bad)
-                            } else if invoice.printed && invoice.changedAfterPrint {
-                                Tag(text: "تم الطباعة · اتعدّلت", color: Theme.warn, icon: "checkmark")
-                            } else if invoice.printed {
-                                Tag(text: invoice.printedTag, color: Theme.good, icon: "checkmark")
-                            } else if !invoice.editedAt.isEmpty {
+                            if !invoice.printed && !invoice.held && !invoice.editedAt.isEmpty {
                                 Tag(text: "اتعدّلت", color: Theme.warn)
-                            } else if invoice.auto {
+                            }
+                            if !invoice.printed && !invoice.held && invoice.auto && invoice.editedAt.isEmpty {
                                 Tag(text: "تلقائي", color: Theme.accent)
                             }
+                            Spacer(minLength: 0)
                         }
                         if !invoice.companyLine.isEmpty {
                             Text(invoice.companyLine)
@@ -660,8 +722,16 @@ struct TodayInvoiceRow: View {
 
 struct PrintResultView: View {
     let result: PrintResult
+    var requestedSize: String = ""
 
     @Environment(\.dismiss) private var dismiss
+
+    /// المقاس اللي طلبناه زي ما السيرفر رجّعه في requested، مش اللي اتبنى بيه الملف
+    private var resultSize: String {
+        if !result.requested.isEmpty { return PrintPrefs.label(result.requested) }
+        if !requestedSize.isEmpty { return PrintPrefs.label(requestedSize) }
+        return PrintPrefs.label(result.size)
+    }
 
     var body: some View {
         NavigationStack {
@@ -683,8 +753,8 @@ struct PrintResultView: View {
                             Text("\(result.printed) فاتورة" + (result.sheets > 0 ? " · \(result.sheets) ورقة" : ""))
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(Theme.muted)
-                            if !result.sizeLabel.isEmpty {
-                                Text("المقاس: \(result.sizeLabel)")
+                            if !resultSize.isEmpty {
+                                Text("المقاس: \(resultSize)")
                                     .font(.system(size: 12))
                                     .foregroundColor(Theme.muted)
                             }

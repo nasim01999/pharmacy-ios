@@ -148,7 +148,18 @@ extension ApiClient {
         ServerInfo(json: try await call("/api/ping", authorized: false))
     }
 
-    func memos(query text: String, company: String, limit: Int = 60) async throws -> [Memo] {
+    /// بينج سريع لنقطة الاتصال اللي فوق: مهلة قصيرة عشان ماتعلّقش الشاشة
+    func quickPing(timeout: TimeInterval = 4) async -> Bool {
+        let probe = ApiClient(base: base, token: token, requestTimeout: timeout, resourceTimeout: timeout + 2)
+        do {
+            _ = try await probe.ping()
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    func memos(query text: String, company: String, limit: Int = 200) async throws -> [Memo] {
         var q: [String: String] = ["limit": String(limit)]
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clean.isEmpty { q["q"] = clean }
@@ -185,7 +196,7 @@ extension ApiClient {
         return message.isEmpty ? "اتبعتت للطابعة" : message
     }
 
-    func history(limit: Int = 30) async throws -> [HistoryItem] {
+    func history(limit: Int = 200) async throws -> [HistoryItem] {
         let data = try await call("/api/history", query: ["limit": String(limit)])
         return jArr(data["items"]).map { HistoryItem(json: $0) }
     }

@@ -51,7 +51,7 @@ final class InvoicesStore: ObservableObject {
     func loadHistory(api: ApiClient, quiet: Bool = false) async {
         if !quiet { historyState = .loading }
         do {
-            history = try await api.history(limit: 30)
+            history = try await api.history(limit: 200)
             historyState = .loaded
         } catch {
             if Task.isCancelled { return }

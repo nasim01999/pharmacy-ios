@@ -31,6 +31,12 @@ struct HistoryView: View {
         .task {
             if store.historyState == .idle { await load() }
         }
+        .onAppear {
+            // لما يرجع للتاب: التاجات (اتطبع / لسه) بتتحدّث
+            if store.historyState == .loaded {
+                Task { await load(quiet: true) }
+            }
+        }
         .sheet(item: $share) { item in
             ShareSheet(items: [item.url])
         }
@@ -79,7 +85,13 @@ struct HistoryView: View {
         }
     }
 
+    @ViewBuilder
     private var rows: some View {
+        Text("آخر \(store.history.count) فاتورة")
+            .font(.system(size: 11))
+            .foregroundColor(Theme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
         ForEach(store.history) { item in
             Card(padding: 12) {
                 HStack(spacing: 10) {
@@ -136,10 +148,11 @@ struct HistoryView: View {
         guard let api = session.api else { return }
         busyNumber = item.number
         do {
-            let message = try await api.printInvoice(item.number, size: "A4")
+            let message = try await api.printInvoice(item.number, size: PrintPrefs.size)
             noteKind = .ok
             note = "فاتورة \(item.number): \(message)"
             Haptic.success()
+            await load(quiet: true)
         } catch {
             noteKind = .bad
             note = session.message(for: error)

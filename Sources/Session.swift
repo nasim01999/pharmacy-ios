@@ -80,6 +80,28 @@ final class Session: ObservableObject {
         _ = await connect(address: first.base, code: first.token, silent: true)
     }
 
+    /// نقطة الاتصال اللي فوق في شاشة اليوم: نعم لو الكمبيوتر رد
+    @Published var online: Bool?
+
+    func checkOnline() async {
+        guard let api = api else {
+            online = false
+            return
+        }
+        let ok = await api.quickPing()
+        if Task.isCancelled { return }
+        online = ok
+    }
+
+    /// 401 في أي طلب: الكود بقى مش مقبول، نرجّعه لشاشة الاتصال
+    func handleUnauthorized() {
+        connected = false
+        api = nil
+        online = false
+        errorKind = .auth
+        error = "كود الدخول مش مقبول. اتصل تاني."
+    }
+
     @discardableResult
     func connect(address: String, code: String, silent: Bool = false) async -> Bool {
         let base = Format.normalizeBase(address)
@@ -136,6 +158,7 @@ final class Session: ObservableObject {
         // 3) تمام: متصل
         api = ApiClient(base: base, token: token)
         connected = true
+        online = true
         error = nil
         errorKind = .none
         lastAddress = base
@@ -149,6 +172,7 @@ final class Session: ObservableObject {
     func disconnect() {
         api = nil
         connected = false
+        online = nil
         error = nil
     }
 

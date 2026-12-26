@@ -87,6 +87,7 @@ struct TodayInvoice: Identifiable {
     var auto = false
     var review: [String] = []
     var printed = false
+    var printedKnown = false
     var printedAt = ""
     var editedAt = ""
     var changedAfterPrint = false
@@ -110,6 +111,7 @@ struct TodayInvoice: Identifiable {
         review = jFieldNames(json["review"])
         printed = jBool(json["printed"])
         printedAt = jStr(json["printed_at"])
+        printedKnown = json["printed"] != nil || !printedAt.isEmpty
         editedAt = jStr(json["edited_at"])
         changedAfterPrint = jBool(json["changed_after_print"])
         held = jBool(json["held"])
@@ -182,6 +184,8 @@ struct TodayData {
     var problems: [TodayProblem] = []
     var unknown: [TodayUnknown] = []
     var watch = WatchStatus()
+    /// هل السيرفر بعت حالة المراقبة؟ لو مابعتش، مانقولش «المراقبة متوقفة» غلط
+    var hasWatch = false
     var printer = ""
 
     init(json: [String: Any] = [:]) {
@@ -191,11 +195,13 @@ struct TodayData {
         manualCount = jInt(json["manual_count"])
         total = jDbl(json["total"])
         companies = jArr(json["companies"]).map { TodayCompany(json: $0) }
+            .filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         invoices = jArr(json["invoices"]).map { TodayInvoice(json: $0) }
         review = jArr(json["review"]).map { TodayReview(json: $0) }
         problems = jArr(json["problems"]).map { TodayProblem(json: $0) }
         unknown = jArr(json["unknown"]).map { TodayUnknown(json: $0) }
         watch = WatchStatus(json: jObj(json["watch"]))
+        hasWatch = json["watch"] != nil
         printer = TodayData.printerName(json["printer"])
         if count == 0 && !invoices.isEmpty { count = invoices.count }
         if review.isEmpty {
@@ -439,6 +445,9 @@ struct PrintResult: Identifiable {
     var missing: [Int] = []
     var review: [Int] = []
     var size = ""
+    /// المقاس اللي التطبيق طلبه، زي ما السيرفر رجّعه
+    var requested = ""
+    var paper = ""
     var sheets = 0
     var message = ""
     var held: [Int] = []
@@ -447,23 +456,17 @@ struct PrintResult: Identifiable {
         numbers = jIntList(json["numbers"])
         held = jArr(json["held"]).map { jInt(jObj($0)["number"]) }.filter { $0 > 0 }
         printed = jInt(json["printed"])
-        if printed == 0 { printed = numbers.count }
+        if json["printed"] == nil { printed = numbers.count }
         missing = jIntList(json["missing"])
         review = jIntList(json["review"])
         size = jStr(json["size"])
+        requested = jStr(json["requested"])
+        paper = jStr(json["paper"])
         sheets = jInt(json["sheets"])
         message = jStr(json["message"])
     }
 
-    var sizeLabel: String {
-        switch size {
-        case "A4": return "A4"
-        case "A5": return "A5"
-        case "A5_ON_A4": return "A5 على A4"
-        case "": return ""
-        default: return size
-        }
-    }
+    var sizeLabel: String { PrintPrefs.label(size) }
 }
 
 // MARK: - النداءات
@@ -520,7 +523,11 @@ final class TodayStore: ObservableObject {
     @Published var state: LoadState = .idle
     @Published var selected: Set<Int> = []
     @Published var company = ""
-    @Published var size = "A5_ON_A4"
+    @Published var size = PrintPrefs.size
+    /// آخر تحديث ناجح، والرسالة لما التحديث يفشل والأرقام القديمة بتفضل معروضة
+    @Published var lastGood: Date?
+    @Published var stale: String?
+    weak var session: Session?
     @Published var printing = false
     @Published var result: PrintResult?
     @Published var printError: String?
@@ -531,6 +538,19 @@ final class TodayStore: ObservableObject {
 
     var isToday: Bool { day.isEmpty }
 
+    func setSize(_ newSize: String) {
+        size = newSize
+        PrintPrefs.size = newSize
+    }
+
+    var lastGoodText: String {
+        guard let lastGood = lastGood else { return "" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: lastGood)
+    }
+
     var dayLabel: String { day.isEmpty ? "النهاردة" : Format.dayLabel(day) }
 
     func load(api: ApiClient, quiet: Bool = false) async {
@@ -540,10 +560,13 @@ final class TodayStore: ObservableObject {
             if !day.isEmpty && !fresh.date.isEmpty && fresh.date != day {
                 // الكمبيوتر رجّع يوم تاني: نسخته قديمة وبتتجاهل تاريخ اليوم
                 data = nil
+                stale = nil
                 state = .failed("البرنامج على الكمبيوتر مش بيرجّع الأيام القديمة. حدّثه.")
                 return
             }
             data = fresh
+            stale = nil
+            lastGood = Date()
             state = .loaded
             // المحدد بيتصفّى من اللي مش موجود خلاص
             let numbers = Set(fresh.invoices.map { $0.number })
@@ -551,13 +574,26 @@ final class TodayStore: ObservableObject {
             if day.isEmpty { rememberToday(fresh) }
         } catch {
             if Task.isCancelled { return }
-            state = .failed(message(for: error))
+            if let apiError = error as? ApiError, apiError.isUnauthorized {
+                session?.handleUnauthorized()
+            }
+            let text = message(for: error)
+            if data != nil {
+                // الأرقام القديمة بتفضل زي ما هي، وبنقول آخر تحديث كان إمتى
+                stale = text
+            } else {
+                state = .failed(text)
+            }
         }
     }
 
     /// يبدّل اليوم ويعيد التحميل (فاضي = النهاردة)
     func open(day newDay: String, api: ApiClient) async {
-        if day == newDay { return }
+        if day == newDay {
+            // نفس اليوم بس القراية فشلت قبل كده: جرّب تاني
+            if case .failed = state { await load(api: api) }
+            return
+        }
         day = newDay
         data = nil
         selected = []
@@ -628,7 +664,7 @@ final class TodayStore: ObservableObject {
         let generic = day.isEmpty ? "مش قادر أجيب فواتير النهاردة" : "مش قادر أجيب فواتير اليوم ده"
         guard let apiError = error as? ApiError else { return generic }
         if apiError.code == "not_found" || (apiError.status == 404 && apiError.code.isEmpty) {
-            return "شاشة اليوم محتاجة نسخة 1.0.39 أو أحدث من البرنامج على الكمبيوتر."
+            return "شاشة اليوم محتاجة نسخة 1.0.43 أو أحدث من البرنامج على الكمبيوتر."
         }
         return apiError.message.isEmpty ? generic : apiError.message
     }
@@ -644,10 +680,15 @@ final class TodayStore: ObservableObject {
         return !visible.isEmpty && visible.allSatisfy { selected.contains($0.number) }
     }
 
-    /// اللي محتاج طباعة: ماتطبعش، أو اتطبع وبعدين اتعدّل (الورقة بقت قديمة).
-    /// المحتجز مستثنى، لأنه مش هيتطبع غير لما يتعدّل.
+    /// اللي محتاج طباعة: ماتطبعش (وبنعرف إنه ماتطبعش فعلاً)، أو اتطبع وبعدين اتعدّل.
+    /// المحتجز مستثنى، والفاتورة اللي حالة الطباعة فيها مش معروفة مابتتحددش لوحدها.
     var unprintedVisible: [TodayInvoice] {
-        visibleInvoices.filter { !$0.held && (!$0.printed || $0.changedAfterPrint) }
+        visibleInvoices.filter { invoice in
+            guard !invoice.held else { return false }
+            if invoice.changedAfterPrint { return true }
+            if invoice.printed { return false }
+            return invoice.printedKnown
+        }
     }
 
     var heldCount: Int {
@@ -696,27 +737,37 @@ final class TodayStore: ObservableObject {
         guard !numbers.isEmpty, !printing else { return }
         printing = true
         printError = nil
+        var didPrint = false
         do {
             let outcome = try await api.printInvoices(numbers, size: size)
             result = outcome
-            await load(api: api, quiet: true)
+            didPrint = outcome.printed > 0
         } catch let apiError as ApiError {
             if apiError.code == "invoice_held" {
                 let partial = PrintResult(json: apiError.payload)
                 if partial.printed > 0 || !partial.numbers.isEmpty {
                     result = partial
+                    didPrint = partial.printed > 0
                 } else {
-                    let numbers = partial.held
-                    printError = numbers.isEmpty
+                    let held = partial.held
+                    printError = held.isEmpty
                         ? "فيه فواتير محتجزة مش هتتطبع. افتحها وعدّل السطر المشفّر الأول."
-                        : "مش هتتطبع، محتجزة: " + numbers.map { "#\($0)" }.joined(separator: " · ")
+                        : "مش هتتطبع، محتجزة: " + held.map { "#\($0)" }.joined(separator: " · ")
                 }
+            } else if apiError.isUnauthorized {
+                session?.handleUnauthorized()
+            } else if apiError.status == 0 {
+                // الطلب وقف قبل ما نعرف النتيجة: الورق ممكن يكون طلع فعلاً
+                printError = "الطباعة وقفت قبل ما نعرف النتيجة. بص على الطابعة قبل ما تعيد."
             } else {
                 printError = apiError.message.isEmpty ? "الطباعة فشلت" : apiError.message
             }
         } catch {
             printError = "الطباعة فشلت. جرّب تاني."
         }
+        // بعد أي محاولة بنقرا من الكمبيوتر تاني، عشان اللي اتطبع فعلاً يبان مطبوع
+        await load(api: api, quiet: true)
+        if didPrint { selected = [] }
         printing = false
     }
 }

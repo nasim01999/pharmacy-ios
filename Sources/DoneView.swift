@@ -112,7 +112,7 @@ struct DoneView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "printer")
                             .font(.system(size: 14, weight: .bold))
-                        Text("اطبع تاني")
+                        Text("اطبع تاني (\(PrintPrefs.label(PrintPrefs.size)))")
                     }
                 }
                 .buttonStyle(SoftButtonStyle())
@@ -150,7 +150,7 @@ struct DoneView: View {
         guard let api = session.api else { return }
         busy = true
         do {
-            let message = try await api.printInvoice(number, size: "A4")
+            let message = try await api.printInvoice(number, size: PrintPrefs.size)
             noteKind = .ok
             note = message
             Haptic.success()

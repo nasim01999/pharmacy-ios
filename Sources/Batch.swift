@@ -7,12 +7,14 @@ struct HeldLine: Identifiable {
     var name = ""
     var packs = 0
     var units = 0
+    var qty = 0
     var price: Double = 0
 
     init(json: [String: Any] = [:]) {
         name = jStr(json["name"])
         packs = jInt(json["packs"])
         units = jInt(json["units"])
+        qty = jInt(json["qty"])
         price = jDbl(json["price"])
     }
 
@@ -20,6 +22,7 @@ struct HeldLine: Identifiable {
         var bits: [String] = []
         if packs > 0 { bits.append("\(packs) علبة") }
         if units > 0 { bits.append("\(units) وحدة") }
+        if bits.isEmpty && qty > 0 { bits.append("الكمية \(qty)") }
         if price > 0 { bits.append("\(Format.money(price)) ج") }
         return bits.joined(separator: " · ")
     }
@@ -74,6 +77,8 @@ struct BatchOutcome: Identifiable {
     var held = 0
     var failed = 0
     var size = ""
+    var requested = ""
+    var paper = ""
     var sheets = 0
     var message = ""
 
@@ -84,27 +89,26 @@ struct BatchOutcome: Identifiable {
         held = jInt(json["held"])
         failed = jInt(json["failed"])
         size = jStr(json["size"])
+        requested = jStr(json["requested"])
+        paper = jStr(json["paper"])
         sheets = jInt(json["sheets"])
         message = jStr(json["message"])
-        // لو السيرفر مابعتش العدادات، بنحسبها من الصفوف
-        if printed == 0 { printed = results.filter { $0.status == "printed" }.count }
-        if converted == 0 { converted = results.filter { $0.status == "converted" }.count }
-        if held == 0 { held = results.filter { $0.status == "held" }.count }
-        if failed == 0 { failed = results.filter { $0.status == "failed" }.count }
+        // لو السيرفر مابعتش العدادات خالص، بنحسبها من الصفوف. لو بعت صفر، الصفر هو الصح.
+        if json["printed"] == nil { printed = results.filter { $0.status == "printed" }.count }
+        if json["converted"] == nil { converted = results.filter { $0.status == "converted" }.count }
+        if json["held"] == nil { held = results.filter { $0.status == "held" }.count }
+        if json["failed"] == nil { failed = results.filter { $0.status == "failed" }.count }
     }
 
     var heldRows: [BatchResultRow] { results.filter { $0.status == "held" } }
     var failedRows: [BatchResultRow] { results.filter { $0.status == "failed" } }
 
-    var sizeLabel: String {
-        switch size {
-        case "A4": return "A4"
-        case "A5": return "A5"
-        case "A5_ON_A4": return "A5 على A4"
-        case "": return ""
-        default: return size
-        }
+    /// المقاس اللي طُلب، ولو مش موجود نرجع لكود المقاس اللي السيرفر رجّعه
+    var requestedLabel: String {
+        requested.isEmpty ? sizeLabel : PrintPrefs.label(requested)
     }
+
+    var sizeLabel: String { PrintPrefs.label(size) }
 }
 
 // MARK: - النداء

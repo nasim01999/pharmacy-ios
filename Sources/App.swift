@@ -57,7 +57,7 @@ struct MainTabs: View {
     var body: some View {
         TabView(selection: $tab) {
             NavigationStack {
-                TodayView()
+                TodayView(isActive: tab == 0)
             }
             .tabItem {
                 Label("اليوم", systemImage: "sun.max.fill")

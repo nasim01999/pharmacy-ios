@@ -88,9 +88,28 @@ enum Format {
         return (base, "")
     }
 
+    /// كمية مركّبة زي «2/1» (علبتين ووحدة) = مجموع الأجزاء
+    static func quantity(_ raw: String) -> Double {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.isEmpty { return 0 }
+        if text.contains("/") {
+            return text.split(separator: "/").reduce(0) { $0 + number(String($1)) }
+        }
+        return number(text)
+    }
+
+    /// شيل علامات الاتجاه (LRM/RLM) اللي بتيجي مع نصوص السيرفر
+    static func stripMarks(_ raw: String) -> String {
+        var out = raw
+        for mark in ["\u{200E}", "\u{200F}", "\u{202A}", "\u{202B}", "\u{202C}", "\u{2066}", "\u{2067}", "\u{2069}"] {
+            out = out.replacingOccurrences(of: mark, with: "")
+        }
+        return out
+    }
+
     /// «2026-12-25 18:22:05» -> «18:22» (للتاجات القصيرة)
     static func clock(_ raw: String) -> String {
-        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = stripMarks(raw).trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return "" }
         let parts = text.split(separator: " ")
         let time = parts.count >= 2 ? String(parts[1]) : String(parts[0])
@@ -99,17 +118,32 @@ enum Format {
         return "\(bits[0]):\(bits[1])"
     }
 
-    /// «2026-12-25 18:40» -> «25/12 · 6:40 م»
+    /// «2026-12-25 18:40» أو «25/12/2026 18:40» -> «25/12 · 6:40 م»
     static func shortTime(_ raw: String) -> String {
-        let parts = raw.split(separator: " ")
-        guard parts.count == 2 else { return raw }
-        let dateBits = parts[0].split(separator: "-")
+        let text = stripMarks(raw)
+        let parts = text.split(separator: " ")
+        guard parts.count == 2 else { return text }
+        let first = parts[0]
+        var day = ""
+        var month = ""
+        if first.contains("/") {
+            let bits = first.split(separator: "/")
+            guard bits.count == 3 else { return text }
+            day = String(bits[0])
+            month = String(bits[1])
+        } else if first.contains("-") {
+            let bits = first.split(separator: "-")
+            guard bits.count == 3 else { return text }
+            day = String(bits[2])
+            month = String(bits[1])
+        } else {
+            return text
+        }
         let timeBits = parts[1].split(separator: ":")
-        guard dateBits.count == 3, timeBits.count >= 2,
-              let hour = Int(timeBits[0]), let minute = Int(timeBits[1]) else { return raw }
+        guard timeBits.count >= 2, let hour = Int(timeBits[0]), let minute = Int(timeBits[1]) else { return text }
         let suffix = hour < 12 ? "ص" : "م"
         let h12 = hour % 12 == 0 ? 12 : hour % 12
-        return "\(dateBits[2])/\(dateBits[1]) · \(h12):\(String(format: "%02d", minute)) \(suffix)"
+        return "\(day)/\(month) · \(h12):\(String(format: "%02d", minute)) \(suffix)"
     }
 
     /// «2026-12-24» -> «النهاردة» / «امبارح» / «الأربعاء 24 ديسمبر»
@@ -136,5 +170,29 @@ enum Format {
         let monthName = months[max(0, min(11, month - 1))]
         let sameYear = calendar.component(.year, from: Date()) == year
         return sameYear ? "\(name) \(day) \(monthName)" : "\(name) \(day) \(monthName) \(year)"
+    }
+}
+
+/// المقاس اللي اطبع بيه آخر مرة، عشان إعادة الطباعة تطلع بنفس المقاس
+enum PrintPrefs {
+    private static let key = "pharmacy.print.size"
+
+    static var size: String {
+        get {
+            let saved = UserDefaults.standard.string(forKey: key) ?? ""
+            return saved.isEmpty ? "A5_ON_A4" : saved
+        }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
+    }
+
+    static func label(_ size: String) -> String {
+        switch size.uppercased() {
+        case "A4": return "A4"
+        case "A5": return "A5"
+        case "A5_ON_A4": return "A5 على A4"
+        case "RECEIPT": return "إيصال"
+        case "": return ""
+        default: return size
+        }
     }
 }

@@ -13,7 +13,7 @@ struct MemosView: View {
     // تحديد مجموعة مذكرات وتحويلها وطبعها مرة واحدة
     @State private var selecting = false
     @State private var picked: Set<Int> = []
-    @State private var batchSize = "A5_ON_A4"
+    @State private var batchSize = PrintPrefs.size
     @State private var showSizeMenu = false
     @State private var running = false
     @State private var batchError: String?
@@ -115,6 +115,7 @@ struct MemosView: View {
         .sheet(isPresented: $showSizeMenu) {
             MenuSheet(title: "مقاس الورق", items: paperItems) { picked in
                 batchSize = picked
+                PrintPrefs.size = picked
             }
         }
     }
@@ -159,6 +160,12 @@ struct MemosView: View {
                     Text("المحدد: \(picked.count)")
                         .font(.system(size: 12.5, weight: .bold))
                         .foregroundColor(Theme.ink)
+                    if pickedCreated > 0 {
+                        Text("· \(pickedCreated) اتعملوا قبل كده")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundColor(Theme.warn)
+                            .lineLimit(1)
+                    }
                     Button(allPicked ? "إلغاء التحديد" : "تحديد الكل") {
                         if allPicked {
                             picked.removeAll()
@@ -238,6 +245,11 @@ struct MemosView: View {
         if !selecting { picked.removeAll() }
     }
 
+    /// مذكرات مختارة اتعملت فاتورة قبل كده (هتتعمل تاني لو حوّلتها)
+    private var pickedCreated: Int {
+        store.memos.filter { picked.contains($0.id) && $0.invoiceNumber > 0 }.count
+    }
+
     private func togglePick(_ id: Int) {
         if picked.contains(id) { picked.remove(id) } else { picked.insert(id) }
     }
@@ -264,7 +276,12 @@ struct MemosView: View {
         } catch {
             running = false
             Haptic.error()
-            batchError = session.message(for: error)
+            // ممكن يكون بعض الفواتير اتعملت واتطبعت قبل ما الاتصال يقطع
+            await store.loadMemos(api: api, quiet: true)
+            await store.loadAccounts(api: api)
+            await today.load(api: api, quiet: true)
+            let text = session.message(for: error)
+            batchError = "التحويل وقف في النص. اتأكد من التاجات قبل ما تعيد. \(text)"
         }
     }
 
@@ -393,6 +410,11 @@ struct MemosView: View {
 
     @ViewBuilder
     private var rows: some View {
+        Text("آخر \(store.memos.count) مذكرة")
+            .font(.system(size: 11))
+            .foregroundColor(Theme.muted)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 2)
         ForEach(store.memos) { memo in
             if selecting {
                 Button {
@@ -475,6 +497,11 @@ struct MemoCard: View {
                         .foregroundColor(Theme.muted)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
+                }
+                if memo.invoiceNumber > 0 && !memo.printed {
+                    Text("اتعملت #\(memo.invoiceNumber) · لسه ماتطبعتش")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundColor(Theme.warn)
                 }
             }
         }

@@ -6,6 +6,7 @@ struct GeneralEditView: View {
     @EnvironmentObject var session: Session
     @EnvironmentObject var store: InvoicesStore
     @EnvironmentObject var router: Router
+    @EnvironmentObject var today: TodayStore
 
     @State private var detail: TicketDetail?
     @State private var rows: [GeneralRow] = []
@@ -260,6 +261,10 @@ struct GeneralEditView: View {
             store.invalidate(ticketID)
             busy = false
             Haptic.success()
+            // الفاتورة الجديدة بتغيّر شاشة اليوم وقايمة المذكرات
+            await today.load(api: api, quiet: true)
+            await store.loadMemos(api: api, quiet: true)
+            await store.loadAccounts(api: api)
             router.path = [.done(made.number)]
         } catch {
             busy = false

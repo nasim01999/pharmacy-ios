@@ -128,10 +128,16 @@ struct GeneralRow: Identifiable, Equatable {
         price = Format.clean(jStr(json["price"]))
     }
 
+    /// الكمية ممكن تكون «2» أو «2/1» (علبتين ووحدة) — المجموع هو اللي بيتحسب
+    var quantityValue: Double { Format.quantity(qty) }
+
     var lineTotal: Double {
-        let q = Format.number(qty), p = Format.number(price)
+        let q = quantityValue, p = Format.number(price)
         return (q > 0 && p > 0) ? (q * p) : 0
     }
+
+    /// صفر أو أقل = مش مسموح (نفس شرط السيرفر: أكبر من صفر، فالكسر مسموح)
+    var quantityInvalid: Bool { quantityValue <= 0 }
 
     var payload: [String: Any] {
         ["name": name.trimmingCharacters(in: .whitespacesAndNewlines),
