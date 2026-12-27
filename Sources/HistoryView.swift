@@ -77,8 +77,7 @@ struct HistoryView: View {
             }
         case .loaded:
             if store.history.isEmpty {
-                EmptyCard(icon: "clock", title: "مفيش فواتير في السجل",
-                          hint: "كل فاتورة بتتعمل من البرنامج أو من الموبايل بتتحفظ هنا.")
+                EmptyCard(icon: "clock", title: "مفيش فواتير في السجل")
             } else {
                 rows
             }

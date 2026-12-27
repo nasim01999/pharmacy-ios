@@ -53,11 +53,6 @@ struct ConnectView: View {
             Text("فاتورة")
                 .font(.system(size: 27, weight: .heavy))
                 .foregroundColor(Theme.ink)
-            Text("فواتير Fly اللي عليها ملاحظة، تتعدّل وتتطبع من الموبايل")
-                .font(.system(size: 13.5))
-                .foregroundColor(Theme.muted)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.bottom, 4)
     }

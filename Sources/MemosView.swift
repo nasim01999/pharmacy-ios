@@ -18,6 +18,7 @@ struct MemosView: View {
     @State private var running = false
     @State private var batchError: String?
     @State private var outcome: BatchOutcome?
+    @State private var showDays = false
 
     var body: some View {
         ScrollView {
@@ -28,6 +29,7 @@ struct MemosView: View {
                 }
                 searchBar
                 if !store.accounts.isEmpty { chips }
+                dayBar
                 content
             }
             .padding(.horizontal, 14)
@@ -106,11 +108,20 @@ struct MemosView: View {
                 try? await Task.sleep(nanoseconds: 420_000_000)
                 if Task.isCancelled { return }
                 store.query = value
-                await load(quiet: true)
+                if let api = session.api {
+                    await store.loadMemos(api: api, quiet: true)
+                }
             }
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(isPresented: $showDays) {
+            DaysSheet(days: daySummaries, selected: selectedKey) { pickedDay in
+                Haptic.tap()
+                store.flyDay = pickedDay == todayKey ? "" : pickedDay
+                Task { await load(quiet: true) }
+            }
         }
         .sheet(isPresented: $showSizeMenu) {
             MenuSheet(title: "مقاس الورق", items: paperItems) { picked in
@@ -170,7 +181,7 @@ struct MemosView: View {
                         if allPicked {
                             picked.removeAll()
                         } else {
-                            picked = Set(store.memos.map { $0.id })
+                            picked = Set(memosForDay.map { $0.id })
                         }
                     }
                     .font(.system(size: 12, weight: .bold))
@@ -221,7 +232,8 @@ struct MemosView: View {
     }
 
     private var allPicked: Bool {
-        !store.memos.isEmpty && store.memos.allSatisfy { picked.contains($0.id) }
+        let list = memosForDay
+        return !list.isEmpty && list.allSatisfy { picked.contains($0.id) }
     }
 
     private var paperItems: [MenuSheetItem] {
@@ -270,6 +282,7 @@ struct MemosView: View {
             selecting = false
             picked = []
             Haptic.success()
+            await store.loadFlyDays(api: api)
             await store.loadMemos(api: api, quiet: true)
             await store.loadAccounts(api: api)
             await today.load(api: api, quiet: true)
@@ -401,7 +414,7 @@ struct MemosView: View {
                 }
             }
         case .loaded:
-            if store.memos.isEmpty {
+            if memosForDay.isEmpty {
                 emptyState
             } else {
                 rows
@@ -409,14 +422,106 @@ struct MemosView: View {
         }
     }
 
+    // MARK: - الأيام
+
+    private var todayKey: String { store.flyToday.isEmpty ? Format.todayKey() : store.flyToday }
+
+    private var selectedKey: String { store.flySelectedDate }
+
+    /// مذكرات اليوم المختار. السيرفر بيفلتر بالتاريخ، والفلترة دي شبكة أمان
+    /// للنسخ القديمة اللي بتتجاهل date، وللمذكرات اللي وقتها مش مفهوم.
+    private var memosForDay: [Memo] {
+        store.memos.filter { memo in
+            let key = memo.dayKey
+            if key.isEmpty { return true }
+            return key == selectedKey
+        }
+    }
+
+    /// الأيام من /api/fly/days، ولو النسخة قديمة بنبنيها من المذكرات المحمّلة
+    private var daySummaries: [DaySummary] {
+        if !store.flyDays.isEmpty {
+            var list = store.flyDays
+            if !list.contains(where: { $0.date == todayKey }) {
+                list.insert(DaySummary(date: todayKey), at: 0)
+            }
+            return list
+        }
+        var order: [String] = []
+        var rows: [String: DaySummary] = [:]
+        for memo in store.memos {
+            let key = memo.dayKey
+            guard !key.isEmpty else { continue }
+            if rows[key] == nil {
+                rows[key] = DaySummary(date: key)
+                order.append(key)
+            }
+            rows[key]?.count += 1
+            rows[key]?.total += memo.net
+            if memo.printed {
+                rows[key]?.printed += 1
+            } else {
+                rows[key]?.unprinted += 1
+            }
+        }
+        if rows[todayKey] == nil {
+            rows[todayKey] = DaySummary(date: todayKey)
+            order.insert(todayKey, at: 0)
+        }
+        return order.compactMap { rows[$0] }.sorted { $0.date > $1.date }
+    }
+
+    /// زرار الأيام: بيفتح القايمة، ولو على يوم قديم بيظهر زرار رجوع للنهاردة
+    private var dayBar: some View {
+        HStack(spacing: 8) {
+            Button {
+                Haptic.tap()
+                showDays = true
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "calendar")
+                        .font(.system(size: 12, weight: .bold))
+                    Text(Format.dayLabel(selectedKey))
+                        .font(.system(size: 13, weight: .bold))
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .heavy))
+                }
+                .foregroundColor(Theme.accent)
+                .padding(.horizontal, 11)
+                .padding(.vertical, 8)
+                .background(Theme.accent.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            Spacer(minLength: 0)
+            if !store.flyDay.isEmpty {
+                Button {
+                    Haptic.tap()
+                    store.flyDay = ""
+                    Task { await load(quiet: true) }
+                } label: {
+                    Text("النهاردة")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Theme.soft)
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
     @ViewBuilder
     private var rows: some View {
-        Text("آخر \(store.memos.count) مذكرة")
+        Text("\(Format.dayLabel(selectedKey)) · \(memosForDay.count) مذكرة")
             .font(.system(size: 11))
             .foregroundColor(Theme.muted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 2)
-        ForEach(store.memos) { memo in
+        ForEach(memosForDay) { memo in
             if selecting {
                 Button {
                     Haptic.tap()
@@ -440,17 +545,17 @@ struct MemosView: View {
 
     private var emptyState: some View {
         EmptyCard(icon: "doc.text",
-                  title: store.query.isEmpty ? "مفيش فواتير عليها ملاحظات"
-                                             : "مفيش فاتورة مذكرتها فيها «\(store.query)»",
-                  hint: store.query.isEmpty
-                        ? "الفواتير اللي بتتحفظ بملاحظة من Fly (زرار M أو Ctrl+M) هي اللي بتظهر هنا."
-                        : "جرّب كلمة تانية من نص الملاحظة.")
+                  title: store.query.isEmpty
+                        ? (store.flyDay.isEmpty ? "مفيش فواتير النهاردة"
+                                       : "مفيش مذكرات في \(Format.dayLabel(selectedKey))")
+                        : "مفيش فاتورة مذكرتها فيها «\(store.query)»")
     }
 
     // MARK: - التحميل
 
     private func load(quiet: Bool = false) async {
         guard let api = session.api else { return }
+        await store.loadFlyDays(api: api)
         await store.loadMemos(api: api, quiet: quiet)
         if store.accounts.isEmpty {
             await store.loadAccounts(api: api)
@@ -459,6 +564,7 @@ struct MemosView: View {
 
     private func refresh() async {
         guard let api = session.api else { return }
+        await store.loadFlyDays(api: api)
         await store.loadMemos(api: api, quiet: true)
         await store.loadAccounts(api: api)
     }

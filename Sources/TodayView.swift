@@ -149,14 +149,7 @@ struct TodayView: View {
             if today.isToday && data.reviewCount > 0 { reviewCard(data) }
             if data.invoices.isEmpty {
                 EmptyCard(icon: "sun.haze",
-                          title: today.isToday ? "مفيش فواتير اتحوّلت النهاردة" : "مفيش فواتير في اليوم ده",
-                          hint: today.isToday
-                                ? (!data.hasWatch
-                                   ? "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
-                                   : (data.watch.on
-                                      ? "أول ما ملف يتحوّل في المجلد، هيتحسب هنا."
-                                      : "ومراقبة المجلد متوقفة كمان، فمفيش حاجة بتتحوّل لوحدها."))
-                                : "")
+                          title: today.isToday ? "مفيش فواتير اتحوّلت النهاردة" : "مفيش فواتير في اليوم ده")
             } else {
                 if data.companies.count > 1 { chips(data.companies) }
                 selectRow
@@ -303,10 +296,6 @@ struct TodayView: View {
                         .foregroundColor(Theme.bad)
                     Spacer(minLength: 0)
                 }
-                Text("البرنامج مش بيتابع مجلد التحويل، فالفواتير الجديدة مش هتتحوّل لوحدها.")
-                    .font(.system(size: 12.5))
-                    .foregroundColor(Theme.ink.opacity(0.85))
-                    .fixedSize(horizontal: false, vertical: true)
                 if !data.watch.folder.isEmpty {
                     Text(data.watch.folder)
                         .font(.system(size: 11))
@@ -695,6 +684,7 @@ struct TodayInvoiceRow: View {
                         HStack(spacing: 5) {
                             statusTag
                             if !invoice.review.isEmpty { Tag(text: "راجع") }
+                            if invoice.nameGuess { Tag(text: "اسم تقريبي", color: Theme.warn) }
                             if !invoice.printed && !invoice.held && !invoice.editedAt.isEmpty {
                                 Tag(text: "اتعدّلت", color: Theme.warn)
                             }

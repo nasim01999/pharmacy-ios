@@ -96,11 +96,6 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel(text: "عن التطبيق")
                 row(title: "الإصدار", value: appVersion, ltr: true)
-                Text("فاتورة بيقرا فواتير Fly اللي عليها ملاحظة، ويعملها فاتورة General على الكمبيوتر ويطبعها على طابعة الصيدلية. الطباعة نفسها بتتنفّذ على الكمبيوتر.")
-                    .font(.system(size: 12))
-                    .foregroundColor(Theme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 2)
             }
         }
     }

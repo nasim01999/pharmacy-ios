@@ -146,6 +146,32 @@ enum Format {
         return "\(day)/\(month) · \(h12):\(String(format: "%02d", minute)) \(suffix)"
     }
 
+    /// «\u{200e}25/12/2026 18:22\u{200e}» أو «2026-12-25 18:22» -> «2026-12-25»
+    static func dayKey(_ raw: String) -> String {
+        let text = stripMarks(raw).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let first = text.split(separator: " ").first else { return "" }
+        let stamp = String(first)
+        if stamp.count == 10 && stamp.split(separator: "-").count == 3 { return stamp }
+        let bits = stamp.split(separator: "/")
+        if bits.count == 3 {
+            let d = String(bits[0])
+            let m = String(bits[1])
+            let y = String(bits[2])
+            let dd = d.count == 1 ? "0" + d : d
+            let mm = m.count == 1 ? "0" + m : m
+            return "\(y)-\(mm)-\(dd)"
+        }
+        return ""
+    }
+
+    /// تاريخ النهاردة على الموبايل بنفس شكل dayKey
+    static func todayKey() -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: Date())
+    }
+
     /// «2026-12-24» -> «النهاردة» / «امبارح» / «الأربعاء 24 ديسمبر»
     static func dayLabel(_ raw: String) -> String {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)

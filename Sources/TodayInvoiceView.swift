@@ -144,7 +144,7 @@ struct TodayInvoiceView: View {
                     }
                 }
                 if !detail.exists {
-                    Banner(kind: .warn, text: "ملف الـ PDF مش موجود على الكمبيوتر، والفاتورة متسجلة في يوم التحويل بس.")
+                    Banner(kind: .warn, text: "ملف الـ PDF مش موجود على الكمبيوتر.")
                         .padding(.top, 3)
                 }
             }
@@ -417,7 +417,7 @@ struct TodayInvoiceView: View {
         savedNote = justUnheld
             ? "اتحفظ التعديل، والحجز اتشال."
             : (updated.changedAfterPrint
-               ? "اتحفظ التعديل. الفاتورة دي اتطبعّت قبل التعديل، اطبعها تاني لو محتاج."
+               ? "اتحفظ التعديل."
                : "اتحفظ التعديل.")
         Task {
             if let api = session.api {

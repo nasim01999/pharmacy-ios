@@ -45,6 +45,8 @@ struct Memo: Identifiable, Equatable {
     var printed = false
     var printedAt = ""
     var invoiceNumber = 0
+    /// اليوم اللي المذكرة فيه زي ما السيرفر بيقوله (1.0.47+)
+    var date = ""
 
     init(json: [String: Any] = [:]) {
         id = jInt(json["id"])
@@ -58,7 +60,11 @@ struct Memo: Identifiable, Equatable {
         printedAt = jStr(json["printed_at"])
         printed = jBool(json["printed"]) || !printedAt.isEmpty
         invoiceNumber = jInt(json["number"])
+        date = jStr(json["date"])
     }
+
+    /// مفتاح اليوم: حقل date من السيرفر، وإلا من وقت المذكرة
+    var dayKey: String { date.isEmpty ? Format.dayKey(time) : date }
 }
 
 // MARK: - أصناف الكمبيوتر (اقتراحات اسم الصنف)

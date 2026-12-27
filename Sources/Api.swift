@@ -159,13 +159,20 @@ extension ApiClient {
         }
     }
 
-    func memos(query text: String, company: String, limit: Int = 200) async throws -> [Memo] {
+    func memos(query text: String, company: String, date: String = "", limit: Int = 200) async throws -> [Memo] {
         var q: [String: String] = ["limit": String(limit)]
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clean.isEmpty { q["q"] = clean }
         if !company.isEmpty { q["company"] = company }
+        if !date.isEmpty { q["date"] = date }
         let data = try await call("/api/fly/memos", query: q)
         return jArr(data["items"]).map { Memo(json: $0) }
+    }
+
+    /// أيام مذكرات Fly (1.0.47+): تاريخ السيرفر + كل يوم بعدده وإجماليه والمحوّل والمطبوع
+    func flyDays(limit: Int = 60) async throws -> (today: String, days: [DaySummary]) {
+        let data = try await call("/api/fly/days", query: ["limit": String(limit)])
+        return (jStr(data["today"]), jArr(data["days"]).map { DaySummary(json: $0) })
     }
 
     /// أصناف الكمبيوتر: الاسم والسعر وعدد مرات الاستخدام (1.0.45+)

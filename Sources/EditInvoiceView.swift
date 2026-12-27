@@ -122,8 +122,7 @@ struct EditInvoiceView: View {
 
     private var printedNoteText: String {
         let clock = Format.clock(original.printedAt)
-        let when = clock.isEmpty ? "الفاتورة دي اتطبعّت قبل كده." : "الفاتورة دي اتطبعّت الساعة \(clock)."
-        return when + " الورقة اللي في إيدك هتفضل زي ما هي، وتقدر تطبعها تاني بعد الحفظ."
+        return clock.isEmpty ? "الفاتورة دي اتطبعّت قبل كده." : "الفاتورة دي اتطبعّت الساعة \(clock)."
     }
 
     private var patientCard: some View {

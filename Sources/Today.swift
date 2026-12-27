@@ -86,6 +86,8 @@ struct TodayInvoice: Identifiable {
     var invoiceDate = ""
     var auto = false
     var review: [String] = []
+    /// الاسم العربي اتكتب بتخمين من الكمبيوتر (1.0.48+)
+    var nameGuess = false
     var printed = false
     var printedKnown = false
     var printedAt = ""
@@ -109,6 +111,7 @@ struct TodayInvoice: Identifiable {
         invoiceDate = jStr(json["invoice_date"])
         auto = jBool(json["auto"])
         review = jFieldNames(json["review"])
+        nameGuess = jBool(json["name_guess"])
         printed = jBool(json["printed"])
         printedAt = jStr(json["printed_at"])
         printedKnown = json["printed"] != nil || !printedAt.isEmpty
