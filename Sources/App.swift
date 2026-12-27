@@ -98,6 +98,14 @@ struct MainTabs: View {
                 Label("السجل", systemImage: "clock.arrow.circlepath")
             }
             .tag(2)
+
+            NavigationStack {
+                SaleView()
+            }
+            .tabItem {
+                Label("بيعة", systemImage: "barcode.viewfinder")
+            }
+            .tag(3)
         }
         .tint(Theme.accent)
         .environmentObject(router)

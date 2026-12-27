@@ -365,7 +365,7 @@ struct RowEditor: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            if item.id != suggestions.last?.id {
+                            if item.id != (suggestions.last?.id ?? "") {
                                 Divider().overlay(Theme.line)
                             }
                         }

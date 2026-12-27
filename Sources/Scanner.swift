@@ -5,10 +5,12 @@ import AVFoundation
 struct ScanScreen: View {
     let onCode: (String) -> Void
     let onCancel: () -> Void
+    var types: [AVMetadataObject.ObjectType] = [.qr]
+    var hint: String = "وجّه الكاميرا على الـ QR اللي في نافذة «الموبايل» جوه البرنامج"
 
     var body: some View {
         ZStack {
-            ScannerView(onCode: onCode)
+            ScannerView(onCode: onCode, types: types)
                 .ignoresSafeArea()
             VStack {
                 RoundedRectangle(cornerRadius: 24, style: .continuous)
@@ -17,7 +19,7 @@ struct ScanScreen: View {
                 Spacer()
             }
             VStack {
-                Text("وجّه الكاميرا على الـ QR اللي في نافذة «الموبايل» جوه البرنامج")
+                Text(hint)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundColor(.white)
                     .multilineTextAlignment(.center)
@@ -47,10 +49,12 @@ struct ScanScreen: View {
 
 struct ScannerView: UIViewControllerRepresentable {
     let onCode: (String) -> Void
+    var types: [AVMetadataObject.ObjectType] = [.qr]
 
     func makeUIViewController(context: Context) -> ScannerVC {
         let vc = ScannerVC()
         vc.onCode = onCode
+        vc.types = types
         return vc
     }
 
@@ -59,6 +63,7 @@ struct ScannerView: UIViewControllerRepresentable {
 
 final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
     var onCode: ((String) -> Void)?
+    var types: [AVMetadataObject.ObjectType] = [.qr]
     private let session = AVCaptureSession()
     private var preview: AVCaptureVideoPreviewLayer?
     private var finished = false
@@ -101,7 +106,8 @@ final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         guard session.canAddOutput(output) else { return }
         session.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: .main)
-        output.metadataObjectTypes = [.qr]
+        let wanted = types.filter { AVCaptureMetadataOutput.availableMetadataObjectTypes.contains($0) }
+        output.metadataObjectTypes = wanted.isEmpty ? [.qr] : wanted
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
