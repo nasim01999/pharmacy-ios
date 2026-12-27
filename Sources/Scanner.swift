@@ -106,8 +106,11 @@ final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         guard session.canAddOutput(output) else { return }
         session.addOutput(output)
         output.setMetadataObjectsDelegate(self, queue: .main)
-        let wanted = types.filter { AVCaptureMetadataOutput.availableMetadataObjectTypes.contains($0) }
-        output.metadataObjectTypes = wanted.isEmpty ? [.qr] : wanted
+        // الأنواع المتاحة خاصية على النسخة، وبتتحسب بعد ما الخرج يتضاف للسيشن
+        let available = output.availableMetadataObjectTypes
+        var wanted = types.filter { available.contains($0) }
+        if wanted.isEmpty { wanted = available.contains(.qr) ? [.qr] : [] }
+        if !wanted.isEmpty { output.metadataObjectTypes = wanted }
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
