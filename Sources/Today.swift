@@ -94,6 +94,8 @@ struct TodayInvoice: Identifiable {
     var editedAt = ""
     var changedAfterPrint = false
     var held = false
+    /// فاتورة ملغية على الكمبيوتر (1.0.76+): مالهاش طباعة
+    var cancelled = false
 
     var id: Int { number }
 
@@ -118,6 +120,7 @@ struct TodayInvoice: Identifiable {
         editedAt = jStr(json["edited_at"])
         changedAfterPrint = jBool(json["changed_after_print"])
         held = jBool(json["held"])
+        cancelled = jBool(json["cancelled"])
     }
 
     /// «تم الطباعة · 18:22» أو «تم الطباعة» لو الوقت مش موجود
@@ -678,35 +681,27 @@ final class TodayStore: ObservableObject {
         return data.invoices.filter { $0.company == company }
     }
 
-    var allVisibleSelected: Bool {
-        let visible = visibleInvoices
-        return !visible.isEmpty && visible.allSatisfy { selected.contains($0.number) }
+    /// اللي بيتحدد بالجملة: لسه ماتطبعش، مش محتجز، ومش ملغي.
+    /// المتطبع مابيتحددش معاهم، وبيتحدد بإيده لو حب يطبعه تاني.
+    var bulkSelectable: [TodayInvoice] {
+        // printedKnown: لو الكمبيوتر قديم ومابيبعتش حالة الطباعة، مانحددهاش بالجملة
+        visibleInvoices.filter { !$0.printed && !$0.held && !$0.cancelled && $0.printedKnown }
     }
 
-    /// اللي محتاج طباعة: ماتطبعش (وبنعرف إنه ماتطبعش فعلاً)، أو اتطبع وبعدين اتعدّل.
-    /// المحتجز مستثنى، والفاتورة اللي حالة الطباعة فيها مش معروفة مابتتحددش لوحدها.
-    var unprintedVisible: [TodayInvoice] {
-        visibleInvoices.filter { invoice in
-            guard !invoice.held else { return false }
-            if invoice.changedAfterPrint { return true }
-            if invoice.printed { return false }
-            return invoice.printedKnown
-        }
+    var bulkSelectableCount: Int { bulkSelectable.count }
+
+    var allVisibleSelected: Bool {
+        let list = bulkSelectable
+        return !list.isEmpty && list.allSatisfy { selected.contains($0.number) }
     }
 
     var heldCount: Int {
         visibleInvoices.filter { $0.held }.count
     }
 
-    var unprintedVisibleCount: Int { unprintedVisible.count }
-
-    var allVisiblePrinted: Bool {
-        !visibleInvoices.isEmpty && unprintedVisibleCount == 0
-    }
-
-    /// بيحدد اللي لسه ماتطبعش بس
+    /// بيحدد اللي لسه ماتطبعش بس (المتطبع والمحتجز والملغي مش معاهم)
     func selectUnprinted() {
-        for invoice in unprintedVisible {
+        for invoice in bulkSelectable {
             selected.insert(invoice.number)
         }
     }
@@ -719,14 +714,24 @@ final class TodayStore: ObservableObject {
         visibleInvoices.filter { selected.contains($0.number) }.count
     }
 
+    /// المحدد اللي كان متطبع قبل كده، يعني اتحدد بإيده عشان يطبع تاني
+    var selectedPrintedCount: Int {
+        visibleInvoices.filter { selected.contains($0.number) && $0.printed }.count
+    }
+
     func toggle(_ number: Int) {
-        if let invoice = visibleInvoices.first(where: { $0.number == number }), invoice.held { return }
+        if let invoice = visibleInvoices.first(where: { $0.number == number }), invoice.held || invoice.cancelled {
+            return
+        }
         if selected.contains(number) { selected.remove(number) } else { selected.insert(number) }
     }
 
+    /// on: بيحدد اللي لسه ماتطبعش بس. off: بيصفّي المحدد كله في اللي معروض.
     func setAllVisible(_ on: Bool) {
-        for invoice in visibleInvoices where !invoice.held {
-            if on { selected.insert(invoice.number) } else { selected.remove(invoice.number) }
+        if on {
+            for invoice in bulkSelectable { selected.insert(invoice.number) }
+        } else {
+            for invoice in visibleInvoices { selected.remove(invoice.number) }
         }
     }
 

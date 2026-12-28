@@ -456,8 +456,6 @@ struct TodayView: View {
                 Haptic.tap()
                 if today.allVisibleSelected {
                     today.setAllVisible(false)
-                } else if today.allVisiblePrinted {
-                    today.setAllVisible(true)
                 } else {
                     today.selectUnprinted()
                 }
@@ -470,6 +468,8 @@ struct TodayView: View {
                 }
             }
             .buttonStyle(.plain)
+            .disabled(today.bulkSelectableCount == 0)
+            .opacity(today.bulkSelectableCount == 0 ? 0.4 : 1)
             Spacer(minLength: 0)
             Text("المحدد: \(today.selectedCount)")
                 .font(.system(size: 12, weight: .semibold))
@@ -499,6 +499,12 @@ struct TodayView: View {
                         Text("· \(Format.money(today.selectedTotal)) ج")
                             .font(.system(size: 12.5, weight: .bold))
                             .foregroundColor(Theme.accent)
+                    }
+                    if today.selectedPrintedCount > 0 {
+                        Text("· منها \(today.selectedPrintedCount) متطبع قبل كده")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundColor(Theme.warn)
+                            .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                     Button {
@@ -549,19 +555,18 @@ struct TodayView: View {
     /// «تحديد غير المطبوعة (n)» طول ما فيه حاجة ماتطبعتش، وإلا «تحديد الكل»
     private var selectTitle: String {
         if today.allVisibleSelected { return "إلغاء تحديد الكل" }
-        if today.allVisiblePrinted { return "تحديد الكل" }
-        return "تحديد غير المطبوعة (\(today.unprintedVisibleCount))"
+        return "تحديد غير المطبوعة (\(today.bulkSelectableCount))"
     }
 
     /// محدّد → «اطبع المحدد (n)»، ومفيش محدد → «اطبع اللي لسه (n)» بدوسة واحدة
     private var printTitle: String {
         if today.selectedCount > 0 { return "اطبع المحدد (\(today.selectedCount))" }
-        if today.unprintedVisibleCount > 0 { return "اطبع اللي لسه (\(today.unprintedVisibleCount))" }
+        if today.bulkSelectableCount > 0 { return "اطبع اللي لسه (\(today.bulkSelectableCount))" }
         return "اطبع المحدد"
     }
 
     private var printDisabled: Bool {
-        today.printing || (today.selectedCount == 0 && today.unprintedVisibleCount == 0)
+        today.printing || (today.selectedCount == 0 && today.bulkSelectableCount == 0)
     }
 
     private var onlineColor: Color {
@@ -642,6 +647,8 @@ struct TodayInvoiceRow: View {
     private var statusTag: some View {
         if invoice.held {
             Tag(text: "محتجز", color: Theme.bad)
+        } else if invoice.cancelled {
+            Tag(text: "ملغية", color: Theme.muted)
         } else if invoice.printed && invoice.changedAfterPrint {
             Tag(text: "تم الطباعة · اتعدّلت", color: Theme.warn, icon: "checkmark")
         } else if invoice.printed {
@@ -658,8 +665,8 @@ struct TodayInvoiceRow: View {
                     CheckBox(on: selected)
                 }
                 .buttonStyle(.plain)
-                .disabled(invoice.held)
-                .opacity(invoice.held ? 0.3 : 1)
+                .disabled(invoice.held || invoice.cancelled)
+                .opacity(invoice.held || invoice.cancelled ? 0.3 : 1)
 
                 NavigationLink(value: invoice.number) {
                     VStack(alignment: .leading, spacing: 5) {
