@@ -1,6 +1,6 @@
 import SwiftUI
 import UIKit
-import QuickLook
+import PDFKit
 
 // MARK: - كارت
 
@@ -241,32 +241,107 @@ struct ShareItem: Identifiable {
     let url: URL
 }
 
-/// عرض PDF جوه التطبيق (بيتحمّل من الملف اللي على الجهاز) بدل ما يروح على شيت المشاركة.
-struct PDFPreview: UIViewControllerRepresentable {
+/// ملف بنعرضه جوه التطبيق: الرابط والعنوان اللي فوق
+struct PreviewFile: Identifiable {
+    let id = UUID()
+    let url: URL
+    var title = ""
+}
+
+/// عرض PDF جوه التطبيق. ليه زرار قفل ظاهر دايمًا، وسحب لتحت من الشريط اللي فوق بيقفل،
+/// لأن مستند الـ PDF بياكل سحب الشيت نفسه فمابيتقفلش.
+struct PDFPreview: View {
+    let file: PreviewFile
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var drag: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            PDFKitView(url: file.url)
+                .background(Color.white)
+        }
+        .background(Theme.bg.ignoresSafeArea())
+        .offset(y: drag)
+        .interactiveDismissDisabled(true)
+        // سحب لتحت من أي حتة، حتى فوق الـ PDF، بيقفل المعاينة
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 20)
+                .onChanged { value in
+                    let height = value.translation.height
+                    if height > 0 && height > abs(value.translation.width) * 1.5 {
+                        drag = height
+                    }
+                }
+                .onEnded { value in
+                    if value.translation.height > 140 {
+                        dismiss()
+                    } else {
+                        withAnimation(.easeOut(duration: 0.2)) { drag = 0 }
+                    }
+                }
+        )
+    }
+
+    private var header: some View {
+        VStack(spacing: 7) {
+            Capsule()
+                .fill(Theme.line)
+                .frame(width: 42, height: 5)
+                .padding(.top, 9)
+            HStack(spacing: 10) {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .heavy))
+                        .foregroundColor(Theme.ink)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.soft)
+                        .clipShape(Circle())
+                }
+                .buttonStyle(.plain)
+
+                Text(file.title.isEmpty ? "معاينة" : file.title)
+                    .font(.system(size: 15, weight: .heavy))
+                    .foregroundColor(Theme.ink)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                ShareLink(item: file.url) {
+                    Image(systemName: "square.and.arrow.up")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Theme.ink)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.soft)
+                        .clipShape(Circle())
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 10)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Theme.bg)
+        .contentShape(Rectangle())
+    }
+}
+
+struct PDFKitView: UIViewRepresentable {
     let url: URL
 
-    func makeUIViewController(context: Context) -> QLPreviewController {
-        let controller = QLPreviewController()
-        controller.dataSource = context.coordinator
-        return controller
+    func makeUIView(context: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.backgroundColor = .white
+        if let document = PDFDocument(url: url) { view.document = document }
+        return view
     }
 
-    func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
-
-    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
-
-    final class Coordinator: NSObject, QLPreviewControllerDataSource {
-        let url: URL
-
-        init(url: URL) { self.url = url }
-
-        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
-
-        func previewController(_ controller: QLPreviewController,
-                               previewItemAt index: Int) -> QLPreviewItem {
-            url as NSURL
-        }
-    }
+    func updateUIView(_ view: PDFView, context: Context) {}
 }
 
 struct ShareSheet: UIViewControllerRepresentable {

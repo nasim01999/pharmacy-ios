@@ -4,7 +4,7 @@ struct HistoryView: View {
     @EnvironmentObject var session: Session
     @EnvironmentObject var store: InvoicesStore
 
-    @State private var preview: ShareItem?
+    @State private var preview: PreviewFile?
     @State private var note: String?
     @State private var noteKind: Banner.Kind = .info
     @State private var busyNumber: Int?
@@ -37,9 +37,8 @@ struct HistoryView: View {
                 Task { await load(quiet: true) }
             }
         }
-        .sheet(item: $preview) { item in
-            PDFPreview(url: item.url)
-                .ignoresSafeArea()
+        .sheet(item: $preview) { file in
+            PDFPreview(file: file)
         }
         .sheet(item: $menuItem) { item in
             MenuSheet(title: "فاتورة #\(item.number)", items: menuItems(for: item)) { picked in
@@ -176,7 +175,7 @@ struct HistoryView: View {
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("approval-\(item.number).pdf")
             try data.write(to: url, options: .atomic)
-            preview = ShareItem(url: url)
+            preview = PreviewFile(url: url, title: "موافقة الفاتورة #\(item.number)")
         } catch {
             noteKind = .bad
             note = session.message(for: error)
@@ -212,7 +211,7 @@ struct HistoryView: View {
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("invoice-\(item.number).pdf")
             try data.write(to: url, options: .atomic)
-            preview = ShareItem(url: url)
+            preview = PreviewFile(url: url, title: "فاتورة #\(item.number)")
         } catch {
             noteKind = .bad
             note = session.message(for: error)
