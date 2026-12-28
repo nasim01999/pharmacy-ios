@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import QuickLook
 
 // MARK: - كارت
 
@@ -59,8 +60,9 @@ struct SoftButtonStyle: ButtonStyle {
 }
 
 struct GhostButtonStyle: ButtonStyle {
-    var color: Color = Theme.accent
-    var height: CGFloat = 48
+    /// ثانوي: بياخد لون النص العادي، اللون الأساسي للزرار الأساسي بس
+    var color: Color = Theme.ink
+    var height: CGFloat = 50
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -237,6 +239,34 @@ struct FieldLabel: View {
 struct ShareItem: Identifiable {
     let id = UUID()
     let url: URL
+}
+
+/// عرض PDF جوه التطبيق (بيتحمّل من الملف اللي على الجهاز) بدل ما يروح على شيت المشاركة.
+struct PDFPreview: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> QLPreviewController {
+        let controller = QLPreviewController()
+        controller.dataSource = context.coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ controller: QLPreviewController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(url: url) }
+
+    final class Coordinator: NSObject, QLPreviewControllerDataSource {
+        let url: URL
+
+        init(url: URL) { self.url = url }
+
+        func numberOfPreviewItems(in controller: QLPreviewController) -> Int { 1 }
+
+        func previewController(_ controller: QLPreviewController,
+                               previewItemAt index: Int) -> QLPreviewItem {
+            url as NSURL
+        }
+    }
 }
 
 struct ShareSheet: UIViewControllerRepresentable {

@@ -30,6 +30,7 @@ struct DoneView: View {
         .background(Theme.bg.ignoresSafeArea())
         .navigationTitle("تمت الفاتورة")
         .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom) { bottomBar }
         .sheet(item: $share) { item in
             ShareSheet(items: [item.url])
         }
@@ -86,6 +87,23 @@ struct DoneView: View {
         }
     }
 
+    private var bottomBar: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Theme.line)
+            Button {
+                Haptic.tap()
+                router.toList()
+            } label: {
+                Text("فاتورة تانية")
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+        }
+        .background(Theme.bg)
+    }
+
     private var actions: some View {
         VStack(spacing: 9) {
             HStack(spacing: 9) {
@@ -95,7 +113,7 @@ struct DoneView: View {
                     HStack(spacing: 6) {
                         if busy {
                             ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: Theme.accent))
+                                .progressViewStyle(CircularProgressViewStyle(tint: Theme.ink))
                         } else {
                             Image(systemName: "doc.richtext")
                                 .font(.system(size: 14, weight: .bold))
@@ -119,13 +137,6 @@ struct DoneView: View {
                 .disabled(busy)
             }
 
-            Button {
-                Haptic.tap()
-                router.toList()
-            } label: {
-                Text("فاتورة تانية")
-            }
-            .buttonStyle(PrimaryButtonStyle())
         }
     }
 

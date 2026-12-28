@@ -163,7 +163,7 @@ struct TodayView: View {
                 } label: {
                     Text("جرّب تاني")
                 }
-                .buttonStyle(SoftButtonStyle(height: 44))
+                .buttonStyle(SoftButtonStyle())
             }
         } else {
             SkeletonCard(lines: 2)

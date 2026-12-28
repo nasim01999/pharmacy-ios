@@ -33,7 +33,7 @@ struct TodayInvoiceView: View {
                     } label: {
                         Text("جرّب تاني")
                     }
-                    .buttonStyle(SoftButtonStyle(height: 44))
+                    .buttonStyle(SoftButtonStyle())
                 }
                 if loading && detail == nil {
                     SkeletonCard(lines: 3)
@@ -197,7 +197,7 @@ struct TodayInvoiceView: View {
                         Text("عدّلها")
                     }
                 }
-                .buttonStyle(SoftButtonStyle(height: 44))
+                .buttonStyle(SoftButtonStyle())
             }
         }
         .overlay(
@@ -232,7 +232,7 @@ struct TodayInvoiceView: View {
                         Text("اطبعها دلوقتي (A4)")
                     }
                 }
-                .buttonStyle(SoftButtonStyle(height: 44))
+                .buttonStyle(SoftButtonStyle())
                 .disabled(busy)
             }
         }
@@ -268,7 +268,7 @@ struct TodayInvoiceView: View {
                         Text("اطبعها تاني (\(PrintPrefs.label(PrintPrefs.size)))")
                     }
                 }
-                .buttonStyle(SoftButtonStyle(height: 44))
+                .buttonStyle(SoftButtonStyle())
                 .disabled(busy)
             }
         }
@@ -376,7 +376,7 @@ struct TodayInvoiceView: View {
             HStack(spacing: 6) {
                 if busy {
                     ProgressView()
-                        .progressViewStyle(CircularProgressViewStyle(tint: Theme.accent))
+                        .progressViewStyle(CircularProgressViewStyle(tint: Theme.ink))
                 } else {
                     Image(systemName: "doc.richtext")
                         .font(.system(size: 14, weight: .bold))

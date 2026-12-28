@@ -261,6 +261,42 @@ struct CreatedInvoice: Equatable {
 
 // MARK: - السجل (آخر الفواتير)
 
+/// الفاتورة اللي السيرفر شاف إنها مكررة (1.0.67+): الحارس بيقارن نفس البصمة أو نفس رقم الموافقة جوه نفس الشركة.
+struct DuplicateInfo: Equatable {
+    var kind = ""
+    var number = 0
+    var patient = ""
+    var time = ""
+
+    init(json: [String: Any] = [:]) {
+        kind = jStr(json["kind"])
+        number = jInt(json["number"])
+        patient = jStr(json["patient"])
+        time = jStr(json["time"])
+    }
+
+    var isEmpty: Bool { number == 0 && patient.isEmpty && time.isEmpty }
+}
+
+/// موافقة الفاتورة على الكمبيوتر (1.0.65+). null معناها مفيش موافقة للفاتورة دي.
+struct Approval: Equatable {
+    var name = ""
+    var size = 0
+    var daysLeft = 0
+    /// نسبي جوه السيرفر، بيتفتح بالكود زي أي طلب
+    var url = ""
+
+    init?(json: Any?) {
+        guard let dict = json as? [String: Any] else { return nil }
+        let path = jStr(dict["url"])
+        guard !path.isEmpty else { return nil }
+        name = jStr(dict["name"])
+        size = jInt(dict["size"])
+        daysLeft = jInt(dict["days_left"])
+        url = path
+    }
+}
+
 struct HistoryItem: Identifiable, Equatable {
     var number = 0
     var patient = ""
@@ -270,6 +306,7 @@ struct HistoryItem: Identifiable, Equatable {
     var exists = false
     var printed = false
     var printedAt = ""
+    var approval: Approval?
 
     var id: Int { number }
 
@@ -282,6 +319,7 @@ struct HistoryItem: Identifiable, Equatable {
         exists = jBool(json["exists"])
         printedAt = jStr(json["printed_at"])
         printed = jBool(json["printed"]) || !printedAt.isEmpty
+        approval = Approval(json: json["approval"])
     }
 }
 

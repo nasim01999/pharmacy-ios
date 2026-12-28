@@ -21,7 +21,7 @@ struct TicketView: View {
                     } label: {
                         Text("جرّب تاني")
                     }
-                    .buttonStyle(SoftButtonStyle(height: 44))
+                    .buttonStyle(SoftButtonStyle())
                 }
                 if loading && detail == nil {
                     SkeletonCard()

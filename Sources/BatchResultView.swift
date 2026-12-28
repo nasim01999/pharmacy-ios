@@ -2,10 +2,22 @@ import SwiftUI
 
 /// نتيجة «حوّل واطبع» لمجموعة مذكرات: اللي اتطبع، واللي محتجز ومحتاج تعديل.
 struct BatchResultView: View {
-    let outcome: BatchOutcome
+    @State private var outcome: BatchOutcome
     var onOpen: (Int) -> Void
+    /// بتتنفّذ لو وافق يعمل الفواتير المكررة. بترجّع نتيجة التحويل الجديدة، أو nil لو فشلت.
+    var onConfirmDuplicates: (([Int]) async -> BatchOutcome?)?
 
     @Environment(\.dismiss) private var dismiss
+    @State private var confirming = false
+    @State private var duplicateError: String?
+
+    init(outcome: BatchOutcome,
+         onOpen: @escaping (Int) -> Void,
+         onConfirmDuplicates: (([Int]) async -> BatchOutcome?)? = nil) {
+        _outcome = State(initialValue: outcome)
+        self.onOpen = onOpen
+        self.onConfirmDuplicates = onConfirmDuplicates
+    }
 
     var body: some View {
         NavigationStack {
@@ -14,6 +26,7 @@ struct BatchResultView: View {
                     hero
                     if !outcome.heldRows.isEmpty { heldSection }
                     if !outcome.failedRows.isEmpty { failedSection }
+                    if !outcome.duplicateRows.isEmpty { duplicatesSection }
                     if !outcome.message.isEmpty {
                         Banner(kind: .info, text: outcome.message)
                     }
@@ -70,6 +83,7 @@ struct BatchResultView: View {
     private var heroTitle: String {
         if outcome.printed > 0 { return "اتحوّلت واتطبعت" }
         if outcome.converted > 0 { return "اتحوّلت بس ماتطبعتش" }
+        if !outcome.duplicateRows.isEmpty { return "فيه فواتير مكررة" }
         return "مفيش حاجة اتطبعت"
     }
 
@@ -88,6 +102,7 @@ struct BatchResultView: View {
             if outcome.converted > 0 { pill("اتحوّل \(outcome.converted)", Theme.accent) }
             if outcome.held > 0 { pill("محتجز \(outcome.held)", Theme.warn) }
             if outcome.failed > 0 { pill("فشل \(outcome.failed)", Theme.bad) }
+            if !outcome.duplicateRows.isEmpty { pill("مكرر \(outcome.duplicateRows.count)", Theme.warn) }
         }
     }
 
@@ -170,11 +185,119 @@ struct BatchResultView: View {
                                 Text("افتح وعدّلها")
                             }
                         }
-                        .buttonStyle(SoftButtonStyle(height: 42))
+                        .buttonStyle(SoftButtonStyle())
                     }
                 }
             }
         }
+    }
+
+    private var duplicatesSection: some View {
+        VStack(spacing: 9) {
+            Card {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(Theme.warn)
+                        Text("\(outcome.duplicateRows.count) فاتورة مكررة")
+                            .font(.system(size: 14, weight: .heavy))
+                            .foregroundColor(Theme.warn)
+                        Spacer(minLength: 0)
+                    }
+                    Text("ماعملتش عشان نفس الفاتورة اتعملت قبل كده. اختار لو تعملها تاني.")
+                        .font(.system(size: 12))
+                        .foregroundColor(Theme.ink.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            ForEach(outcome.duplicateRows) { row in
+                Card(padding: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 7) {
+                            NumberBadge(text: "#\(row.number)")
+                            Text(row.patient.isEmpty ? "بدون اسم" : row.patient)
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundColor(Theme.ink)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text("\(Format.money(row.total)) ج")
+                                .font(.system(size: 13, weight: .heavy))
+                                .foregroundColor(Theme.muted)
+                        }
+                        if !row.company.isEmpty {
+                            Text(row.company)
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundColor(Theme.muted)
+                        }
+                        if !row.problemText.isEmpty {
+                            Text(row.problemText)
+                                .font(.system(size: 11.5))
+                                .foregroundColor(Theme.muted)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+
+            if let duplicateError = duplicateError {
+                Banner(kind: .bad, text: duplicateError)
+            }
+
+            if onConfirmDuplicates != nil {
+                Button {
+                    Task { await confirmDuplicates() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if confirming {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: Theme.ink))
+                        }
+                        Text(confirming ? "بحوّل..." : "كمّل تحويل المكرر (\(outcome.duplicateRows.count))")
+                    }
+                }
+                .buttonStyle(SoftButtonStyle())
+                .disabled(confirming)
+            }
+        }
+    }
+
+    private func confirmDuplicates() async {
+        guard let onConfirmDuplicates = onConfirmDuplicates, !confirming else { return }
+        let ids = outcome.duplicateRows.map { $0.ticketID }
+        guard !ids.isEmpty else { return }
+        confirming = true
+        duplicateError = nil
+        let fresh = await onConfirmDuplicates(ids)
+        confirming = false
+        guard let fresh = fresh else {
+            duplicateError = "مش قادر أكمل التحويل. جرّب تاني."
+            return
+        }
+        merge(fresh)
+        Haptic.success()
+    }
+
+    /// بنستبدل صفوف المكرر بالنتيجة الجديدة، وبنعيد حساب العدادات من الصفوف
+    private func merge(_ fresh: BatchOutcome) {
+        var rows = outcome.results
+        for row in fresh.results {
+            if let index = rows.firstIndex(where: { $0.ticketID == row.ticketID }) {
+                rows[index] = row
+            } else {
+                rows.append(row)
+            }
+        }
+        var merged = outcome
+        merged.results = rows
+        merged.printed = rows.filter { $0.status == "printed" }.count
+        merged.converted = rows.filter { $0.status == "converted" }.count
+        merged.held = rows.filter { $0.status == "held" }.count
+        merged.failed = rows.filter { $0.status == "failed" }.count
+        merged.sheets = outcome.sheets + fresh.sheets
+        if !fresh.message.isEmpty { merged.message = fresh.message }
+        outcome = merged
     }
 
     private var failedSection: some View {

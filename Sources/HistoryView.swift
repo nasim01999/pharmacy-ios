@@ -4,7 +4,7 @@ struct HistoryView: View {
     @EnvironmentObject var session: Session
     @EnvironmentObject var store: InvoicesStore
 
-    @State private var share: ShareItem?
+    @State private var preview: ShareItem?
     @State private var note: String?
     @State private var noteKind: Banner.Kind = .info
     @State private var busyNumber: Int?
@@ -37,17 +37,17 @@ struct HistoryView: View {
                 Task { await load(quiet: true) }
             }
         }
-        .sheet(item: $share) { item in
-            ShareSheet(items: [item.url])
+        .sheet(item: $preview) { item in
+            PDFPreview(url: item.url)
+                .ignoresSafeArea()
         }
         .sheet(item: $menuItem) { item in
-            MenuSheet(title: "فاتورة #\(item.number)", items: [
-                MenuSheetItem(id: "print", title: "اطبع على طابعة الصيدلية", icon: "printer"),
-                MenuSheetItem(id: "pdf", title: "عرض الـ PDF", icon: "doc.richtext")
-            ]) { picked in
+            MenuSheet(title: "فاتورة #\(item.number)", items: menuItems(for: item)) { picked in
                 Task {
                     if picked == "print" {
                         await printItem(item)
+                    } else if picked == "approval" {
+                        await openApproval(item)
                     } else {
                         await openPDF(item)
                     }
@@ -73,7 +73,7 @@ struct HistoryView: View {
                 } label: {
                     Text("جرّب تاني")
                 }
-                .buttonStyle(SoftButtonStyle(height: 44))
+                .buttonStyle(SoftButtonStyle())
             }
         case .loaded:
             if store.history.isEmpty {
@@ -116,6 +116,10 @@ struct HistoryView: View {
                         if item.printed {
                             Tag(text: "تم الطباعة", color: Theme.good, icon: "checkmark")
                         }
+                        if let approval = item.approval, approval.daysLeft <= 2 {
+                            Tag(text: "الموافقة " + approvalHint(approval.daysLeft),
+                                color: Theme.warn, icon: "clock")
+                        }
                         Text("\(Format.money(item.total)) ج")
                             .font(.system(size: 14.5, weight: .heavy))
                             .foregroundColor(Theme.accent)
@@ -143,6 +147,46 @@ struct HistoryView: View {
         await store.loadHistory(api: api, quiet: quiet)
     }
 
+    /// خيارات الفاتورة: طباعة، موافقتها، ومعاينة الفاتورة المحوّلة.
+    /// الموافقة بتظهر بس لما تكون موجودة على الكمبيوتر، عشان مفيش 404 من غير داعي.
+    private func menuItems(for item: HistoryItem) -> [MenuSheetItem] {
+        var items: [MenuSheetItem] = [
+            MenuSheetItem(id: "print", title: "اطبع على طابعة الصيدلية", icon: "printer")
+        ]
+        if let approval = item.approval {
+            let title = approval.daysLeft <= 2
+                ? "عرض الموافقة (\(approvalHint(approval.daysLeft)))"
+                : "عرض الموافقة"
+            items.append(MenuSheetItem(id: "approval", title: title, icon: "checkmark.seal"))
+        }
+        items.append(MenuSheetItem(id: "pdf", title: "معاينة الفاتورة المحوّلة", icon: "doc.richtext"))
+        return items
+    }
+
+    private func approvalHint(_ days: Int) -> String {
+        if days <= 0 { return "آخر يوم" }
+        return "فاضل " + Format.days(days)
+    }
+
+    private func openApproval(_ item: HistoryItem) async {
+        guard let api = session.api, let approval = item.approval else { return }
+        busyNumber = item.number
+        do {
+            let data = try await api.approvalPDF(approval.url)
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("approval-\(item.number).pdf")
+            try data.write(to: url, options: .atomic)
+            preview = ShareItem(url: url)
+        } catch {
+            noteKind = .bad
+            note = session.message(for: error)
+            Haptic.error()
+            // الملف اتشال من على الكمبيوتر: نحدّث السجل عشان الخيار يختفي
+            if (error as? ApiError)?.status == 404 { await load(quiet: true) }
+        }
+        busyNumber = nil
+    }
+
     private func printItem(_ item: HistoryItem) async {
         guard let api = session.api else { return }
         busyNumber = item.number
@@ -168,7 +212,7 @@ struct HistoryView: View {
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("invoice-\(item.number).pdf")
             try data.write(to: url, options: .atomic)
-            share = ShareItem(url: url)
+            preview = ShareItem(url: url)
         } catch {
             noteKind = .bad
             note = session.message(for: error)

@@ -66,6 +66,7 @@ final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
     var types: [AVMetadataObject.ObjectType] = [.qr]
     private let session = AVCaptureSession()
     private var preview: AVCaptureVideoPreviewLayer?
+    private var output: AVCaptureMetadataOutput?
     private var finished = false
 
     override func viewDidLoad() {
@@ -105,12 +106,10 @@ final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         let output = AVCaptureMetadataOutput()
         guard session.canAddOutput(output) else { return }
         session.addOutput(output)
+        self.output = output
         output.setMetadataObjectsDelegate(self, queue: .main)
         // الأنواع المتاحة خاصية على النسخة، وبتتحسب بعد ما الخرج يتضاف للسيشن
-        let available = output.availableMetadataObjectTypes
-        var wanted = types.filter { available.contains($0) }
-        if wanted.isEmpty { wanted = available.contains(.qr) ? [.qr] : [] }
-        if !wanted.isEmpty { output.metadataObjectTypes = wanted }
+        applyTypes(output)
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
         layer.frame = view.bounds
@@ -118,7 +117,20 @@ final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
         preview = layer
         DispatchQueue.global(qos: .userInitiated).async {
             self.session.startRunning()
+            // لو القايمة رجعت فاضية وقت الضبط، بنعيدها بعد ما السيشن يشتغل
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, let output = self.output else { return }
+                if output.metadataObjectTypes.isEmpty { self.applyTypes(output) }
+            }
         }
+    }
+
+    private func applyTypes(_ output: AVCaptureMetadataOutput) {
+        let available = output.availableMetadataObjectTypes
+        guard !available.isEmpty else { return }
+        var wanted = types.filter { available.contains($0) }
+        if wanted.isEmpty { wanted = available }
+        output.metadataObjectTypes = wanted
     }
 
     override func viewDidLayoutSubviews() {
@@ -134,12 +146,16 @@ final class ScannerVC: UIViewController, AVCaptureMetadataOutputObjectsDelegate 
     func metadataOutput(_ output: AVCaptureMetadataOutput,
                         didOutput metadataObjects: [AVMetadataObject],
                         from connection: AVCaptureConnection) {
-        guard !finished,
-              let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
-              let text = object.stringValue else { return }
-        finished = true
-        UINotificationFeedbackGenerator().notificationOccurred(.success)
-        session.stopRunning()
-        onCode?(text)
+        guard !finished else { return }
+        for object in metadataObjects {
+            guard let code = object as? AVMetadataMachineReadableCodeObject,
+                  let text = code.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !text.isEmpty else { continue }
+            finished = true
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            session.stopRunning()
+            onCode?(text)
+            return
+        }
     }
 }

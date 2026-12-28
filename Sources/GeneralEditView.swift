@@ -15,6 +15,9 @@ struct GeneralEditView: View {
     @State private var busy = false
     @State private var error: String?
     @State private var alertText: String?
+    @State private var duplicate: DuplicateInfo?
+    @State private var duplicatePrint = true
+    @State private var showDuplicate = false
     @State private var loadedOnce = false
 
     private struct SizeOption: Identifiable {
@@ -41,7 +44,7 @@ struct GeneralEditView: View {
                     } label: {
                         Text("جرّب تاني")
                     }
-                    .buttonStyle(SoftButtonStyle(height: 44))
+                    .buttonStyle(SoftButtonStyle())
                 }
                 clientCard
                 rowsSection
@@ -68,6 +71,16 @@ struct GeneralEditView: View {
             Button("تمام", role: .cancel) { alertText = nil }
         } message: {
             Text(alertText ?? "")
+        }
+        .confirmationDialog("فاتورة مكررة", isPresented: $showDuplicate, titleVisibility: .visible) {
+            Button("كمّل واعملها") {
+                let shouldPrint = duplicatePrint
+                duplicate = nil
+                Task { await submit(print: shouldPrint, confirm: true) }
+            }
+            Button("رجّع", role: .cancel) { duplicate = nil }
+        } message: {
+            Text(duplicateText)
         }
         .task {
             await load()
@@ -226,7 +239,18 @@ struct GeneralEditView: View {
         }
     }
 
-    private func submit(print doPrint: Bool) async {
+    private var duplicateText: String {
+        var text = "الفاتورة دي معمولة قبل كده"
+        if let duplicate = duplicate, !duplicate.isEmpty {
+            if duplicate.number > 0 { text += ": #\(duplicate.number)" }
+            if !duplicate.patient.isEmpty { text += " · \(duplicate.patient)" }
+            if !duplicate.time.isEmpty { text += " · \(Format.shortTime(duplicate.time))" }
+        }
+        text += ". لو كمّلت هتتعمل فاتورة تانية."
+        return text
+    }
+
+    private func submit(print doPrint: Bool, confirm: Bool = false) async {
         guard !busy, let api = session.api else { return }
         hideKeyboard()
         var payload: [[String: Any]] = []
@@ -256,7 +280,8 @@ struct GeneralEditView: View {
                                                    rows: payload,
                                                    client: client.trimmingCharacters(in: .whitespacesAndNewlines),
                                                    print: doPrint,
-                                                   size: size)
+                                                   size: size,
+                                                   confirmDuplicate: confirm)
             store.remember(made)
             store.invalidate(ticketID)
             busy = false
@@ -270,7 +295,14 @@ struct GeneralEditView: View {
         } catch {
             busy = false
             Haptic.error()
-            self.error = session.message(for: error)
+            if let err = error as? ApiError, err.status == 409 || err.code == "duplicate_invoice" {
+                // حارس التكرار: بنسأله قبل ما نعمل نسخة تانية
+                duplicate = DuplicateInfo(json: jObj(err.payload["duplicate"]))
+                duplicatePrint = doPrint
+                showDuplicate = true
+            } else {
+                self.error = session.message(for: error)
+            }
         }
     }
 }

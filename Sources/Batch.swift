@@ -60,6 +60,8 @@ struct BatchResultRow: Identifiable {
     var isHeld: Bool { status == "held" }
     var isFailed: Bool { status == "failed" }
     var isPrinted: Bool { status == "printed" }
+    /// حارس التكرار (1.0.67+): السيرفر ماعملش الفاتورة وبيستنى تأكيد
+    var isDuplicate: Bool { status == "duplicate" }
 
     var problemText: String {
         if !error.isEmpty { return error }
@@ -102,6 +104,7 @@ struct BatchOutcome: Identifiable {
 
     var heldRows: [BatchResultRow] { results.filter { $0.status == "held" } }
     var failedRows: [BatchResultRow] { results.filter { $0.status == "failed" } }
+    var duplicateRows: [BatchResultRow] { results.filter { $0.status == "duplicate" } }
 
     /// المقاس اللي طُلب، ولو مش موجود نرجع لكود المقاس اللي السيرفر رجّعه
     var requestedLabel: String {
@@ -115,8 +118,10 @@ struct BatchOutcome: Identifiable {
 
 extension ApiClient {
     /// تحويل مجموعة مذكرات Fly مرة واحدة، وطباعة اللي يتحوّل
-    func batchConvert(ticketIDs: [Int], print doPrint: Bool, size: String) async throws -> BatchOutcome {
-        let body: [String: Any] = ["ticket_ids": ticketIDs, "print": doPrint, "size": size]
+    func batchConvert(ticketIDs: [Int], print doPrint: Bool, size: String,
+                      confirmDuplicate: Bool = false) async throws -> BatchOutcome {
+        var body: [String: Any] = ["ticket_ids": ticketIDs, "print": doPrint, "size": size]
+        if confirmDuplicate { body["confirm_duplicate"] = true }
         return BatchOutcome(json: try await call("/api/fly/invoices", method: "POST", body: body))
     }
 }

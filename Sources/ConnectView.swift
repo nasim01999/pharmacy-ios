@@ -28,6 +28,7 @@ struct ConnectView: View {
         }
         .background(Theme.bg.ignoresSafeArea())
         .scrollDismissesKeyboard(.interactively)
+        .safeAreaInset(edge: .bottom) { connectBar }
         .onAppear {
             guard !loadedFields else { return }
             loadedFields = true
@@ -55,6 +56,29 @@ struct ConnectView: View {
                 .foregroundColor(Theme.ink)
         }
         .padding(.bottom, 4)
+    }
+
+    private var connectBar: some View {
+        VStack(spacing: 0) {
+            Divider().overlay(Theme.line)
+            Button {
+                Task { await submit() }
+            } label: {
+                HStack(spacing: 8) {
+                    if session.connecting {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    }
+                    Text(session.connecting ? "بجرّب الاتصال..." : "اتصل")
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(session.connecting)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 6)
+        }
+        .background(Theme.bg)
     }
 
     private var connectCard: some View {
@@ -100,20 +124,6 @@ struct ConnectView: View {
                         )
                 }
 
-                Button {
-                    Task { await submit() }
-                } label: {
-                    HStack(spacing: 8) {
-                        if session.connecting {
-                            ProgressView()
-                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
-                        }
-                        Text(session.connecting ? "بجرّب الاتصال..." : "اتصل")
-                    }
-                }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(session.connecting)
-                .padding(.top, 2)
             }
         }
     }

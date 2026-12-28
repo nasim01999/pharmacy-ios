@@ -3,6 +3,16 @@ import Foundation
 /// أرقام ونصوص: بيقبل أرقام عربي و«12,5» كفاصلة عشرية زي البرنامج على الكمبيوتر.
 enum Format {
 
+    /// «يوم واحد / يومين / 5 أيام / 12 يوم»
+    static func days(_ count: Int) -> String {
+        switch count {
+        case 1: return "يوم واحد"
+        case 2: return "يومين"
+        case 3...10: return "\(count) أيام"
+        default: return "\(count) يوم"
+        }
+    }
+
     static func number(_ raw: String) -> Double {
         var s = ""
         for ch in raw.trimmingCharacters(in: .whitespacesAndNewlines) {

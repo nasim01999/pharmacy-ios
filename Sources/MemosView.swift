@@ -84,7 +84,7 @@ struct MemosView: View {
             if selecting { selectBar }
         }
         .sheet(item: $outcome) { result in
-            BatchResultView(outcome: result) { number in
+            BatchResultView(outcome: result, onOpen: { number in
                 outcome = nil
                 selecting = false
                 picked = []
@@ -92,7 +92,12 @@ struct MemosView: View {
                     try? await Task.sleep(nanoseconds: 300_000_000)
                     router.path.append(.invoice(number))
                 }
-            }
+            }, onConfirmDuplicates: { ids in
+                // بتبعت المكرر بس، بنفس مقاس الدفعة، ومعاها التأكيد
+                guard let api = session.api else { return nil }
+                return try? await api.batchConvert(ticketIDs: ids, print: true, size: batchSize,
+                                                   confirmDuplicate: true)
+            })
         }
         .refreshable {
             await refresh()
@@ -405,7 +410,7 @@ struct MemosView: View {
                     } label: {
                         Text("جرّب تاني")
                     }
-                    .buttonStyle(SoftButtonStyle(height: 44))
+                    .buttonStyle(SoftButtonStyle())
                 }
             } else {
                 VStack(spacing: 10) {
