@@ -96,6 +96,8 @@ struct TodayInvoice: Identifiable {
     var held = false
     /// فاتورة ملغية على الكمبيوتر (1.0.76+): مالهاش طباعة
     var cancelled = false
+    /// فيها صنف غير مشفّر (مبيعات غير مشفّرة): بتتميز بعلامة في اليوم
+    var uncoded = false
 
     var id: Int { number }
 
@@ -121,6 +123,7 @@ struct TodayInvoice: Identifiable {
         changedAfterPrint = jBool(json["changed_after_print"])
         held = jBool(json["held"])
         cancelled = jBool(json["cancelled"])
+        uncoded = jUncoded(json)
     }
 
     /// «تم الطباعة · 18:22» أو «تم الطباعة» لو الوقت مش موجود

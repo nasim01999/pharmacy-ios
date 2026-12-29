@@ -16,6 +16,9 @@ enum Theme {
     static let warn = Color(hex: 0xB45309)
     static let warnBG = Color(hex: 0xFDF3E3)
     static let soft = Color(hex: 0xE9EFF1)
+    /// علامة «فيه صنف غير مشفّر»: لون مش مستخدم في أي حالة تانية
+    static let uncoded = Color(hex: 0x6D28D9)
+    static let uncodedBG = Color(hex: 0xF1EBFF)
     static let radius: CGFloat = 16
     static let grad = LinearGradient(colors: [Theme.accent, Theme.accent2],
                                      startPoint: .topLeading, endPoint: .bottomTrailing)

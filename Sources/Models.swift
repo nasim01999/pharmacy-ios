@@ -23,6 +23,23 @@ func jDbl(_ v: Any?) -> Double {
     return 0
 }
 
+/// علامة «الفاتورة فيها صنف غير مشفّر». الكمبيوتر لسه بيضيفها للرد،
+/// فالاسم مش مثبّت في العقد: بنقرا الأشكال المحتملة، ولو مفيش حاجة بنسيبها false.
+func jUncoded(_ json: [String: Any]) -> Bool {
+    let keys = ["has_uncoded", "uncoded", "uncoded_items", "uncoded_count",
+                "has_uncoded_lines", "uncoded_lines"]
+    for key in keys {
+        guard let value = json[key] else { continue }
+        if let number = value as? NSNumber { return number.intValue > 0 }
+        if let list = value as? [Any] { return !list.isEmpty }
+        if let text = value as? String {
+            let clean = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            return !clean.isEmpty && clean != "false" && clean != "0"
+        }
+    }
+    return false
+}
+
 func jBool(_ v: Any?) -> Bool {
     if let b = v as? Bool { return b }
     if let n = v as? NSNumber { return n.boolValue }

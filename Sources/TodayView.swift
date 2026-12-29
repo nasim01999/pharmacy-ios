@@ -690,6 +690,7 @@ struct TodayInvoiceRow: View {
                             .truncationMode(.tail)
                         HStack(spacing: 5) {
                             statusTag
+                            if invoice.uncoded { Tag(text: "غير مشفّر", color: Theme.uncoded) }
                             if !invoice.review.isEmpty { Tag(text: "راجع") }
                             if invoice.nameGuess { Tag(text: "اسم تقريبي", color: Theme.warn) }
                             if !invoice.printed && !invoice.held && !invoice.editedAt.isEmpty {
@@ -712,6 +713,10 @@ struct TodayInvoiceRow: View {
                 .buttonStyle(.plain)
             }
         }
+        .overlay(
+            RoundedRectangle(cornerRadius: Theme.radius, style: .continuous)
+                .stroke(Theme.uncoded.opacity(invoice.uncoded ? 0.55 : 0), lineWidth: 1.5)
+        )
     }
 }
 
