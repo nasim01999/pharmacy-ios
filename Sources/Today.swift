@@ -143,36 +143,117 @@ struct TodayInvoice: Identifiable {
 }
 
 struct TodayProblem: Identifiable {
-    let id = UUID()
+    /// معرّف السطر من الكمبيوتر (1.1.34)، ولو مش موجود بنولّد واحد للعرض
+    var serverID = ""
     var file = ""
     var company = ""
     var reason = ""
     var time = ""
+    var date = ""
+    var dismissed = false
+    var dismissedAt = ""
     /// السيرفر بيقول نقدر نجرّب تاني، وبأي مسار (1.1.29+)
     var canRetry = false
     var retry = RetryTicket()
 
     init(json: [String: Any] = [:]) {
+        serverID = jStr(json["id"])
         file = jStr(json["file"])
         company = jStr(json["company"])
         reason = jStr(json["reason"])
         time = jStr(json["time"])
+        date = jStr(json["date"])
+        dismissed = jBool(json["dismissed"])
+        dismissedAt = jStr(json["dismissed_at"])
         canRetry = jBool(json["can_retry"])
         retry = RetryTicket(json: jObj(json["retry"]))
     }
 
+    var id: String { serverID.isEmpty ? "\(file)|\(time)|\(reason)" : serverID }
+
     var canRetryNow: Bool { canRetry && retry.isValid }
+
+    /// هوية الفشل: اسم الملف + وقت الفشل. فشل جديد في نفس الملف بياخد مفتاح جديد
+    /// فاللي اتشال مابيمنعش الجديد إنه يظهر.
+    var key: String {
+        let stamp = time.isEmpty ? reason : time
+        return "\(file)|\(stamp)"
+    }
+}
+
+/// فشل قراءة اتشال من «اليوم» واتحفظ في أرشيف «فشل القراءة» عشان يتقرا بعدين
+struct ArchivedFailure: Identifiable, Codable, Equatable {
+    /// معرّف السطر على الكمبيوتر (بيتبعت في الشيل والرجوع)
+    var serverID = ""
+    var id = ""
+    var file = ""
+    var company = ""
+    var reason = ""
+    var time = ""
+    var date = ""
+    var path = ""
+    var status = ""
+    var dismissedAt = ""
+    /// متى اتخزن على الجهاز (كاش للعرض من غير شبكة)
+    var savedAt = Date()
+
+    init(serverID: String = "", id: String = "", file: String = "", company: String = "",
+         reason: String = "", time: String = "", date: String = "", path: String = "",
+         status: String = "", dismissedAt: String = "") {
+        self.serverID = serverID
+        self.id = id.isEmpty ? (serverID.isEmpty ? UUID().uuidString : serverID) : id
+        self.file = file
+        self.company = company
+        self.reason = reason
+        self.time = time
+        self.date = date
+        self.path = path
+        self.status = status
+        self.dismissedAt = dismissedAt
+    }
+
+    init(json: [String: Any]) {
+        let server = jStr(json["id"])
+        serverID = server
+        id = server.isEmpty ? UUID().uuidString : server
+        file = jStr(json["file"])
+        company = jStr(json["company"])
+        reason = jStr(json["reason"])
+        time = jStr(json["time"])
+        date = jStr(json["date"])
+        path = jStr(json["path"])
+        status = jStr(json["status"])
+        dismissedAt = jStr(json["dismissed_at"])
+    }
+
+    var savedAtText: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "d/M HH:mm"
+        return formatter.string(from: savedAt)
+    }
 }
 
 struct TodayUnknown: Identifiable {
-    let id = UUID()
+    var serverID = ""
     var file = ""
     var time = ""
+    var company = ""
+    var date = ""
+    var dismissed = false
+    var dismissedAt = ""
 
     init(json: [String: Any] = [:]) {
+        serverID = jStr(json["id"])
         file = jStr(json["file"])
         time = jStr(json["time"])
+        company = jStr(json["company"])
+        date = jStr(json["date"])
+        dismissed = jBool(json["dismissed"])
+        dismissedAt = jStr(json["dismissed_at"])
     }
+
+    var id: String { serverID.isEmpty ? "\(file)|\(time)" : serverID }
 }
 
 struct TodayReview: Identifiable {
@@ -206,6 +287,9 @@ struct TodayData {
     /// هل السيرفر بعت حالة المراقبة؟ لو مابعتش، مانقولش «المراقبة متوقفة» غلط
     var hasWatch = false
     var printer = ""
+    /// عدادات المشال من الكمبيوتر (1.1.34)
+    var problemsDismissed = 0
+    var unknownDismissed = 0
 
     init(json: [String: Any] = [:]) {
         date = jStr(json["date"])
@@ -218,6 +302,8 @@ struct TodayData {
         invoices = jArr(json["invoices"]).map { TodayInvoice(json: $0) }
         review = jArr(json["review"]).map { TodayReview(json: $0) }
         problems = jArr(json["problems"]).map { TodayProblem(json: $0) }
+        problemsDismissed = jInt(json["problems_dismissed"])
+        unknownDismissed = jInt(json["unknown_dismissed"])
         unknown = jArr(json["unknown"]).map { TodayUnknown(json: $0) }
         watch = WatchStatus(json: jObj(json["watch"]))
         hasWatch = json["watch"] != nil
@@ -558,6 +644,143 @@ final class TodayStore: ObservableObject {
     @Published var retrying = ""
     @Published var retryError: String?
     @Published var retryNote: String?
+    @Published var archiveError: String?
+    /// أرشيف «فشل القراءة»: اللي اتشال بالـ X بيتحفظ هنا بدل ما يتمسح
+    @Published private(set) var archived: [ArchivedFailure] = []
+    private static let archiveKey = "pharmacy_failure_archive"
+
+    init() {
+        loadArchive()
+    }
+
+    private func loadArchive() {
+        guard let data = UserDefaults.standard.data(forKey: TodayStore.archiveKey),
+              let list = try? JSONDecoder().decode([ArchivedFailure].self, from: data) else {
+            archived = []
+            return
+        }
+        archived = list
+    }
+
+    private func saveArchive() {
+        if let data = try? JSONEncoder().encode(archived) {
+            UserDefaults.standard.set(data, forKey: TodayStore.archiveKey)
+        }
+    }
+
+    /// X على كارت الفشل: بيختفي من اليوم على طول، والشيل بيتبعت للكمبيوتر
+    func archive(_ problem: TodayProblem, api: ApiClient?) async {
+        let row = ArchivedFailure(serverID: problem.serverID,
+                                  file: problem.file,
+                                  company: problem.company,
+                                  reason: problem.reason,
+                                  time: problem.time,
+                                  date: problem.date,
+                                  path: problem.retry.path)
+        archived.removeAll { $0.id == row.id }
+        archived.insert(row, at: 0)
+        if archived.count > 300 { archived = Array(archived.prefix(300)) }
+        saveArchive()
+        archiveError = nil
+        guard let api = api else { return }
+        do {
+            _ = try await api.dismissFailure(id: problem.serverID, path: problem.retry.path, dismissed: true)
+            await loadArchive(api: api)
+        } catch let err as ApiError {
+            // السطر اتحوّل أو اتمسح: القايمة بتتحدّث لوحدها
+            if err.code == "dismiss_not_found" {
+                await loadArchive(api: api)
+            } else {
+                archiveError = err.message.isEmpty ? "مش قادر أشيل السطر من الكمبيوتر." : err.message
+            }
+        } catch {
+            archiveError = "مش قادر أشيل السطر من الكمبيوتر."
+        }
+    }
+
+    /// X على سطر «ملفات مش معروفة»: بيختفي من اليوم وبيتحفظ في نفس الأرشيف
+    func archiveUnknown(_ file: TodayUnknown, api: ApiClient?) async {
+        let row = ArchivedFailure(serverID: file.serverID,
+                                  file: file.file,
+                                  company: file.company,
+                                  reason: "ملف مش معروف",
+                                  time: file.time,
+                                  date: file.date)
+        archived.removeAll { $0.id == row.id }
+        archived.insert(row, at: 0)
+        if archived.count > 300 { archived = Array(archived.prefix(300)) }
+        saveArchive()
+        archiveError = nil
+        guard let api = api else { return }
+        do {
+            _ = try await api.dismissFailure(id: file.serverID, path: "", dismissed: true)
+            await loadArchive(api: api)
+        } catch let err as ApiError {
+            if err.code == "dismiss_not_found" {
+                await loadArchive(api: api)
+            } else {
+                archiveError = err.message.isEmpty ? "مش قادر أشيل السطر من الكمبيوتر." : err.message
+            }
+        } catch {
+            archiveError = "مش قادر أشيل السطر من الكمبيوتر."
+        }
+    }
+
+    /// رجّع فشل من الأرشيف لليوم
+    func restore(_ failure: ArchivedFailure, api: ApiClient?) async {
+        archived.removeAll { $0.id == failure.id }
+        saveArchive()
+        archiveError = nil
+        guard let api = api, !failure.serverID.isEmpty || !failure.path.isEmpty else { return }
+        do {
+            _ = try await api.dismissFailure(id: failure.serverID, path: failure.path, dismissed: false)
+        } catch let err as ApiError {
+            archiveError = err.message.isEmpty ? "مش قادر أرجّع السطر." : err.message
+        } catch {
+            archiveError = "مش قادر أرجّع السطر."
+        }
+        await loadArchive(api: api)
+    }
+
+    /// قايمة المشالين من الكمبيوتر، وبتتحفظ ككاش للعرض من غير شبكة
+    func loadArchive(api: ApiClient?) async {
+        guard let api = api else { return }
+        guard let list = try? await api.dismissedFailures() else { return }
+        archived = list
+        saveArchive()
+    }
+
+    /// عدد المشال: من عدادات الكمبيوتر، وإلا من القايمة المحفوظة
+    var dismissedCount: Int {
+        let total = (data?.problemsDismissed ?? 0) + (data?.unknownDismissed ?? 0)
+        return max(total, archived.count)
+    }
+
+    /// رجّع فشل من الأرشيف لليوم تاني
+    func restore(_ failure: ArchivedFailure) {
+        archived.removeAll { $0.id == failure.id }
+        saveArchive()
+    }
+
+    func clearArchive() {
+        archived = []
+        saveArchive()
+    }
+
+    private var archivedIDs: Set<String> {
+        Set(archived.map { $0.id })
+    }
+
+    /// الملفات الفاشلة اللي لسه معروضة في اليوم (من غير المشال)
+    var visibleProblems: [TodayProblem] {
+        let ids = archivedIDs
+        return (data?.problems ?? []).filter { !$0.dismissed && !ids.contains($0.id) }
+    }
+
+    var visibleUnknown: [TodayUnknown] {
+        let ids = archivedIDs
+        return (data?.unknown ?? []).filter { !$0.dismissed && !ids.contains($0.id) }
+    }
 
     /// فاضي = النهاردة، وغير كده YYYY-MM-DD ليوم قديم اختاره من قايمة الأيام
     @Published var day = ""

@@ -11,6 +11,7 @@ struct TodayView: View {
     @State private var showDays = false
     @State private var showSizeMenu = false
     @State private var showReview = false
+    @State private var showFailures = false
 
     private let paperSizes = ["A5_ON_A4", "A4", "A5"]
 
@@ -133,6 +134,9 @@ struct TodayView: View {
         .sheet(isPresented: $showReview) {
             ReviewScreen()
         }
+        .sheet(isPresented: $showFailures) {
+            FailuresScreen()
+        }
         .sheet(isPresented: $showSizeMenu) {
             MenuSheet(title: "مقاس الورق", items: paperItems) { picked in
                 today.setSize(picked)
@@ -172,11 +176,15 @@ struct TodayView: View {
         if let retryNote = today.retryNote, !retryNote.isEmpty {
             Banner(kind: .ok, text: retryNote)
         }
+        if let archiveError = today.archiveError {
+            Banner(kind: .bad, text: archiveError)
+        }
         if let data = today.data {
             summaryCard(data)
             if today.isToday && data.hasWatch && !data.watch.on { watchCard(data) }
-            if today.isToday && !data.problems.isEmpty { problemsCard(data.problems) }
-            if today.isToday && !data.unknown.isEmpty { unknownCard(data.unknown) }
+            if today.isToday && !today.visibleProblems.isEmpty { problemsCard(today.visibleProblems) }
+            if today.isToday && today.dismissedCount > 0 { archiveRow }
+            if today.isToday && !today.visibleUnknown.isEmpty { unknownCard(today.visibleUnknown) }
             if today.isToday && data.reviewCount > 0 { reviewCard(data) }
             if data.invoices.isEmpty {
                 EmptyCard(icon: "sun.haze",
@@ -406,11 +414,57 @@ struct TodayView: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(9)
+                    .padding(.trailing, 20)
                     .background(Theme.warnBG)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(alignment: .topTrailing) {
+                        Button {
+                            Haptic.tap()
+                            Task { await today.archive(problem, api: session.api) }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundColor(Theme.muted)
+                                .frame(width: 18, height: 18)
+                                .background(Theme.card)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(4)
+                    }
                 }
             }
         }
+    }
+
+    /// مدخل أرشيف «فشل القراءة» من شاشة اليوم
+    private var archiveRow: some View {
+        Button {
+            Haptic.tap()
+            showFailures = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "archivebox")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(Theme.muted)
+                Text("فشل القراءة المحفوظة (\(today.dismissedCount))")
+                    .font(.system(size: 12.5, weight: .bold))
+                    .foregroundColor(Theme.ink)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundColor(Theme.muted)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Theme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .stroke(Theme.line, lineWidth: 1)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private func unknownCard(_ files: [TodayUnknown]) -> some View {
@@ -440,6 +494,18 @@ struct TodayView: View {
                                 .font(.system(size: 10.5))
                                 .foregroundColor(Theme.muted)
                         }
+                        Button {
+                            Haptic.tap()
+                            Task { await today.archiveUnknown(file, api: session.api) }
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .heavy))
+                                .foregroundColor(Theme.muted)
+                                .frame(width: 18, height: 18)
+                                .background(Theme.soft)
+                                .clipShape(Circle())
+                        }
+                        .buttonStyle(.plain)
                     }
                     .padding(.vertical, 2)
                 }

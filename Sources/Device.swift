@@ -200,6 +200,26 @@ extension ApiClient {
 
     /// بيرجّع عدد اللي فاضل في المراجعة
     @discardableResult
+    /// شيل فشل قراءة أو رجّعه (1.1.34). الـ id هو الحاكم، والمسار بديل.
+    @discardableResult
+    func dismissFailure(id: String, path: String, dismissed: Bool) async throws -> [String: Any] {
+        var body: [String: Any] = ["dismissed": dismissed]
+        if !id.isEmpty {
+            body["id"] = id
+        } else if !path.isEmpty {
+            body["path"] = path
+        } else {
+            throw ApiError(status: 0, code: "dismiss_needs_id", message: "مفيش معرّف للسطر ده.")
+        }
+        return try await call("/api/auto/dismiss", method: "POST", body: body)
+    }
+
+    /// قايمة المشالين، الأحدث الأول
+    func dismissedFailures(limit: Int = 200) async throws -> [ArchivedFailure] {
+        let data = try await call("/api/auto/dismissed", query: ["limit": String(limit)])
+        return jArr(data["items"]).map { ArchivedFailure(json: $0) }
+    }
+
     func reviewDone(_ number: Int) async throws -> Int {
         let data = try await call("/api/review/\(number)/done", method: "POST", body: [:])
         return jInt(data["count"])
