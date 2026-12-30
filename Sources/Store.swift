@@ -16,6 +16,8 @@ final class InvoicesStore: ObservableObject {
     @Published var listState: LoadState = .idle
     @Published var query = ""
     @Published var company = ""
+    /// «كل البيعات»: مفعّل = كل البيعات، مقفول = بس اللي فيها ملاحظات (الافتراضي)
+    @Published var allSales = false
 
     @Published var history: [HistoryItem] = []
     @Published var historyState: LoadState = .idle
@@ -31,15 +33,28 @@ final class InvoicesStore: ObservableObject {
         return flyToday.isEmpty ? Format.todayKey() : flyToday
     }
 
+    /// كاش قصير للقوايم اللي بتتغيّر ببطء: العملاء والأيام.
+    /// الرجوع للتاب في خلال دقيقتين مابيبعتش طلب ليهم تاني.
+    private static let listCacheWindow: TimeInterval = 120
+    private var daysLoadedAt: Date?
+    private var accountsLoadedAt: Date?
+
+    private func fresh(_ stamp: Date?) -> Bool {
+        guard let stamp = stamp else { return false }
+        return Date().timeIntervalSince(stamp) < InvoicesStore.listCacheWindow
+    }
+
     /// قايمة الأيام من السيرفر. لو النسخة على الكمبيوتر قديمة، بنسيبها فاضية
     /// والشاشة بتبنيها من المذكرات اللي معاها.
-    func loadFlyDays(api: ApiClient) async {
+    func loadFlyDays(api: ApiClient, force: Bool = false) async {
+        if !force, !flyDays.isEmpty, fresh(daysLoadedAt) { return }
         guard let result = try? await api.flyDays() else {
             flyDays = []
             return
         }
         if !result.today.isEmpty { flyToday = result.today }
         flyDays = result.days.filter { !$0.date.isEmpty }
+        daysLoadedAt = Date()
     }
 
     @Published private(set) var details: [Int: TicketDetail] = [:]
@@ -50,7 +65,8 @@ final class InvoicesStore: ObservableObject {
     func loadMemos(api: ApiClient, quiet: Bool = false) async {
         if !quiet { listState = .loading }
         do {
-            let items = try await api.memos(query: query, company: company, date: flySelectedDate)
+            let items = try await api.memos(query: query, company: company, date: flySelectedDate,
+                                            allSales: allSales)
             memos = items
             listState = .loaded
         } catch {
@@ -60,9 +76,11 @@ final class InvoicesStore: ObservableObject {
         }
     }
 
-    func loadAccounts(api: ApiClient) async {
+    func loadAccounts(api: ApiClient, force: Bool = false) async {
+        if !force, !accounts.isEmpty, fresh(accountsLoadedAt) { return }
         guard let items = try? await api.accounts() else { return }
         accounts = items
+        accountsLoadedAt = Date()
         if !company.isEmpty && !items.contains(where: { $0.name == company }) {
             company = ""
         }

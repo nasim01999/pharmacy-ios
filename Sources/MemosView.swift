@@ -287,9 +287,10 @@ struct MemosView: View {
             selecting = false
             picked = []
             Haptic.success()
-            await store.loadFlyDays(api: api)
+            // بعد التحويل الأيام والعملاء اتغيّروا فعلاً، فبنكسر الكاش
+            await store.loadFlyDays(api: api, force: true)
             await store.loadMemos(api: api, quiet: true)
-            await store.loadAccounts(api: api)
+            await store.loadAccounts(api: api, force: true)
             await today.load(api: api, quiet: true)
             await session.loadItems(force: true)
         } catch {
@@ -297,7 +298,7 @@ struct MemosView: View {
             Haptic.error()
             // ممكن يكون بعض الفواتير اتعملت واتطبعت قبل ما الاتصال يقطع
             await store.loadMemos(api: api, quiet: true)
-            await store.loadAccounts(api: api)
+            await store.loadAccounts(api: api, force: true)
             await today.load(api: api, quiet: true)
             let text = session.message(for: error)
             batchError = "التحويل وقف في النص. اتأكد من التاجات قبل ما تعيد. \(text)"
@@ -499,6 +500,27 @@ struct MemosView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
+
+            Button {
+                Haptic.tap()
+                store.allSales.toggle()
+                Task { await load(quiet: true) }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: store.allSales ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 12, weight: .bold))
+                    Text("كل البيعات")
+                        .font(.system(size: 12.5, weight: .bold))
+                        .lineLimit(1)
+                }
+                .foregroundColor(store.allSales ? .white : Theme.ink)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(store.allSales ? Theme.accent : Theme.soft)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+
             Spacer(minLength: 0)
             if !store.flyDay.isEmpty {
                 Button {
@@ -558,20 +580,23 @@ struct MemosView: View {
 
     // MARK: - التحميل
 
+    /// الطلبات التلاتة مع بعض بدل ورا بعض: القايمة بتظهر أول ما المذكرات توصل،
+    /// والعملاء والأيام ليهم كاش دقيقتين فالرجوع للتاب بيبعت طلب واحد بس.
     private func load(quiet: Bool = false) async {
         guard let api = session.api else { return }
-        await store.loadFlyDays(api: api)
-        await store.loadMemos(api: api, quiet: quiet)
-        if store.accounts.isEmpty {
-            await store.loadAccounts(api: api)
-        }
+        async let days: Void = store.loadFlyDays(api: api)
+        async let memos: Void = store.loadMemos(api: api, quiet: quiet)
+        async let accounts: Void = store.loadAccounts(api: api)
+        _ = await (days, memos, accounts)
     }
 
+    /// سحب للتحديث: بيجبر العملاء والأيام كمان
     private func refresh() async {
         guard let api = session.api else { return }
-        await store.loadFlyDays(api: api)
-        await store.loadMemos(api: api, quiet: true)
-        await store.loadAccounts(api: api)
+        async let days: Void = store.loadFlyDays(api: api, force: true)
+        async let memos: Void = store.loadMemos(api: api, quiet: true)
+        async let accounts: Void = store.loadAccounts(api: api, force: true)
+        _ = await (days, memos, accounts)
     }
 }
 

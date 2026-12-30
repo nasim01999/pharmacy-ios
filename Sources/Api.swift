@@ -189,8 +189,14 @@ extension ApiClient {
         }
     }
 
-    func memos(query text: String, company: String, date: String = "", limit: Int = 200) async throws -> [Memo] {
+    /// اسم بارامتر «كل البيعات». الكمبيوتر لسه بيضيفه، وبنبعته بس لما التبديل يتفتح،
+    /// فلو النسخة على الكمبيوتر مش عارفاه بترجّع الافتراضي (اللي فيها ملاحظات).
+    static let allSalesKey = "all"
+
+    func memos(query text: String, company: String, date: String = "", limit: Int = 200,
+               allSales: Bool = false) async throws -> [Memo] {
         var q: [String: String] = ["limit": String(limit)]
+        if allSales { q[ApiClient.allSalesKey] = "1" }
         let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !clean.isEmpty { q["q"] = clean }
         if !company.isEmpty { q["company"] = company }
