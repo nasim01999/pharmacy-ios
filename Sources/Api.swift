@@ -18,6 +18,8 @@ final class ApiClient {
 
     let base: String
     let token: String
+    /// مفتاح الجهاز (1.1.29+). بيتبعت في كل طلب بعد /api/device/hello
+    var deviceKey = ""
     private let session: URLSession
 
     init(base: String, token: String, requestTimeout: TimeInterval = 150, resourceTimeout: TimeInterval = 200) {
@@ -49,6 +51,8 @@ final class ApiClient {
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         req.setValue("no-store", forHTTPHeaderField: "Cache-Control")
+        req.setValue("2", forHTTPHeaderField: "X-Client-Version")
+        if !deviceKey.isEmpty { req.setValue(deviceKey, forHTTPHeaderField: "X-Device-Key") }
         if authorized {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -176,6 +180,7 @@ extension ApiClient {
     /// بينج سريع لنقطة الاتصال اللي فوق: مهلة قصيرة عشان ماتعلّقش الشاشة
     func quickPing(timeout: TimeInterval = 4) async -> Bool {
         let probe = ApiClient(base: base, token: token, requestTimeout: timeout, resourceTimeout: timeout + 2)
+        probe.deviceKey = deviceKey
         do {
             _ = try await probe.ping()
             return true
@@ -231,8 +236,11 @@ extension ApiClient {
         return CreatedInvoice(json: data)
     }
 
-    func printInvoice(_ number: Int, size: String) async throws -> String {
-        let data = try await call("/api/invoice/\(number)/print", method: "POST", body: ["size": size])
+    func printInvoice(_ number: Int, size: String, confirm: Bool? = nil) async throws -> String {
+        var body: [String: Any] = ["size": size]
+        // ثلاثي: مش موجود = زي الأول، false = بوابة المراجعة، true = أكّد واطبع
+        if let confirm = confirm { body["confirm"] = confirm }
+        let data = try await call("/api/invoice/\(number)/print", method: "POST", body: body)
         let message = jStr(data["message"])
         return message.isEmpty ? "اتبعتت للطابعة" : message
     }

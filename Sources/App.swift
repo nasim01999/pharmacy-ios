@@ -49,6 +49,8 @@ struct RootView: View {
             // رجع للتطبيق: نحدّث أصناف الاقتراحات (لو عدّى وقت كفاية)
             if phase == .active {
                 Task { await session.loadItems() }
+                // الصلاحيات ممكن تتغيّر من الكمبيوتر وانت برّه التطبيق
+                Task { await session.refreshAllow() }
             }
         }
     }
@@ -61,16 +63,34 @@ struct MainTabs: View {
     @StateObject private var today = TodayStore()
     @State private var tab = 0
 
+    /// أول تاب مسموح، عشان لو «اليوم» مقفول يفتح على اللي بعده
+    private var firstAllowedTab: Int {
+        if session.allow.today { return 0 }
+        if session.allow.invoices { return 1 }
+        return 2
+    }
+
+    private func allowed(_ tag: Int) -> Bool {
+        switch tag {
+        case 0: return session.allow.today
+        case 1: return session.allow.invoices
+        default: return true
+        }
+    }
+
     var body: some View {
         TabView(selection: $tab) {
-            NavigationStack {
-                TodayView(isActive: tab == 0)
+            if session.allow.today {
+                NavigationStack {
+                    TodayView(isActive: tab == 0)
+                }
+                .tabItem {
+                    Label("اليوم", systemImage: "sun.max.fill")
+                }
+                .tag(0)
             }
-            .tabItem {
-                Label("اليوم", systemImage: "sun.max.fill")
-            }
-            .tag(0)
 
+            if session.allow.invoices {
             NavigationStack(path: $router.path) {
                 MemosView()
                     .navigationDestination(for: Route.self) { route in
@@ -90,6 +110,7 @@ struct MainTabs: View {
                 Label("الفواتير", systemImage: "doc.text.magnifyingglass")
             }
             .tag(1)
+            }
 
             NavigationStack {
                 HistoryView()
@@ -100,6 +121,12 @@ struct MainTabs: View {
             .tag(2)
         }
         .tint(Theme.accent)
+        .onAppear {
+            if !allowed(tab) { tab = firstAllowedTab }
+        }
+        .onChange(of: session.allow) { _ in
+            if !allowed(tab) { tab = firstAllowedTab }
+        }
         .environmentObject(router)
         .environmentObject(store)
         .environmentObject(today)

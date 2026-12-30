@@ -16,6 +16,7 @@ struct TodayInvoiceView: View {
     @State private var busy = false
     @State private var note: String?
     @State private var noteKind: Banner.Kind = .info
+    @State private var gate: ReviewGate?
 
     var body: some View {
         ScrollView {
@@ -63,6 +64,11 @@ struct TodayInvoiceView: View {
         }
         .sheet(item: $share) { item in
             ShareSheet(items: [item.url])
+        }
+        .sheet(item: $gate) { gate in
+            ReviewGateView(gate: gate) {
+                Task { await reprint(confirm: true) }
+            }
         }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -426,13 +432,13 @@ struct TodayInvoiceView: View {
         }
     }
 
-    private func reprint() async {
+    private func reprint(confirm: Bool? = false) async {
         guard let api = session.api else { return }
         busy = true
         note = nil
         savedNote = nil
         do {
-            let message = try await api.printInvoice(number, size: PrintPrefs.size)
+            let message = try await api.printInvoice(number, size: PrintPrefs.size, confirm: confirm)
             noteKind = .ok
             note = message
             Haptic.success()
@@ -441,6 +447,8 @@ struct TodayInvoiceView: View {
                 detail = fresh
             }
             await today.load(api: api, quiet: true)
+        } catch let err as ApiError where err.code == "review_confirm" {
+            gate = ReviewGate(json: err.payload)
         } catch {
             noteKind = .bad
             note = session.message(for: error)

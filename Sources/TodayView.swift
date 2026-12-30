@@ -10,6 +10,7 @@ struct TodayView: View {
     @State private var showSettings = false
     @State private var showDays = false
     @State private var showSizeMenu = false
+    @State private var showReview = false
 
     private let paperSizes = ["A5_ON_A4", "A4", "A5"]
 
@@ -73,19 +74,29 @@ struct TodayView: View {
                 }
             }
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    Task { await refreshNow() }
-                } label: {
-                    ZStack {
-                        Circle()
-                            .fill(onlineColor.opacity(0.18))
-                            .frame(width: 22, height: 22)
-                        Circle()
-                            .fill(onlineColor)
-                            .frame(width: 9, height: 9)
+                HStack(spacing: 10) {
+                    Button {
+                        showReview = true
+                    } label: {
+                        Image(systemName: "checklist")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundColor(Theme.accent)
                     }
+                    .buttonStyle(.plain)
+                    Button {
+                        Task { await refreshNow() }
+                    } label: {
+                        ZStack {
+                            Circle()
+                                .fill(onlineColor.opacity(0.18))
+                                .frame(width: 22, height: 22)
+                            Circle()
+                                .fill(onlineColor)
+                                .frame(width: 9, height: 9)
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
         }
         .safeAreaInset(edge: .bottom) {
@@ -110,6 +121,17 @@ struct TodayView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView()
+        }
+        .sheet(item: $today.review) { gate in
+            ReviewGateView(gate: gate) {
+                Task {
+                    guard let api = session.api else { return }
+                    await today.printSelected(api: api, confirm: true)
+                }
+            }
+        }
+        .sheet(isPresented: $showReview) {
+            ReviewScreen()
         }
         .sheet(isPresented: $showSizeMenu) {
             MenuSheet(title: "مقاس الورق", items: paperItems) { picked in
@@ -140,6 +162,15 @@ struct TodayView: View {
         if let stale = today.stale {
             Banner(kind: .warn,
                    text: (today.lastGoodText.isEmpty ? "" : "آخر تحديث \(today.lastGoodText) · ") + stale)
+        }
+        if let health = today.watch, health.noPDFToday {
+            Banner(kind: .warn, text: health.message.isEmpty ? "حارس المراجعة: مفيش PDF النهاردة." : health.message)
+        }
+        if let retryError = today.retryError {
+            Banner(kind: .bad, text: retryError)
+        }
+        if let retryNote = today.retryNote, !retryNote.isEmpty {
+            Banner(kind: .ok, text: retryNote)
         }
         if let data = today.data {
             summaryCard(data)
@@ -349,6 +380,28 @@ struct TodayView: View {
                             Text(Format.shortTime(problem.time))
                                 .font(.system(size: 10.5))
                                 .foregroundColor(Theme.muted)
+                        }
+                        if problem.canRetryNow {
+                            Button {
+                                Haptic.tap()
+                                Task {
+                                    guard let api = session.api else { return }
+                                    await today.retry(problem, api: api)
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if today.retrying == problem.file {
+                                        ProgressView()
+                                            .progressViewStyle(CircularProgressViewStyle(tint: Theme.ink))
+                                    } else {
+                                        Image(systemName: "arrow.clockwise")
+                                            .font(.system(size: 12, weight: .bold))
+                                    }
+                                    Text(today.retrying == problem.file ? "بيجرّب..." : "جرّب تاني")
+                                }
+                            }
+                            .buttonStyle(SoftButtonStyle())
+                            .disabled(!today.retrying.isEmpty)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -645,7 +698,9 @@ struct TodayInvoiceRow: View {
     /// أهم حالة في الفاتورة، واحدة بس، عشان الصف يفضل مرتب على شاشة صغيرة
     @ViewBuilder
     private var statusTag: some View {
-        if invoice.held {
+        if invoice.uncoded {
+            Tag(text: "غير مكود", color: Theme.uncoded)
+        } else if invoice.held {
             Tag(text: "محتجز", color: Theme.bad)
         } else if invoice.cancelled {
             Tag(text: "ملغية", color: Theme.muted)
@@ -690,7 +745,6 @@ struct TodayInvoiceRow: View {
                             .truncationMode(.tail)
                         HStack(spacing: 5) {
                             statusTag
-                            if invoice.uncoded { Tag(text: "غير مشفّر", color: Theme.uncoded) }
                             if !invoice.review.isEmpty { Tag(text: "راجع") }
                             if invoice.nameGuess { Tag(text: "اسم تقريبي", color: Theme.warn) }
                             if !invoice.printed && !invoice.held && !invoice.editedAt.isEmpty {

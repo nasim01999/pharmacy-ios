@@ -11,6 +11,7 @@ struct DoneView: View {
     @State private var note: String?
     @State private var noteKind: Banner.Kind = .info
     @State private var busy = false
+    @State private var gate: ReviewGate?
 
     private var invoice: CreatedInvoice? { store.createdInvoice(number) }
 
@@ -33,6 +34,11 @@ struct DoneView: View {
         .safeAreaInset(edge: .bottom) { bottomBar }
         .sheet(item: $share) { item in
             ShareSheet(items: [item.url])
+        }
+        .sheet(item: $gate) { gate in
+            ReviewGateView(gate: gate) {
+                Task { await printAgain(confirm: true) }
+            }
         }
     }
 
@@ -157,14 +163,16 @@ struct DoneView: View {
         busy = false
     }
 
-    private func printAgain() async {
+    private func printAgain(confirm: Bool? = false) async {
         guard let api = session.api else { return }
         busy = true
         do {
-            let message = try await api.printInvoice(number, size: PrintPrefs.size)
+            let message = try await api.printInvoice(number, size: PrintPrefs.size, confirm: confirm)
             noteKind = .ok
             note = message
             Haptic.success()
+        } catch let err as ApiError where err.code == "review_confirm" {
+            gate = ReviewGate(json: err.payload)
         } catch {
             noteKind = .bad
             note = session.message(for: error)

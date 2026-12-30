@@ -94,10 +94,10 @@ struct TodayInvoice: Identifiable {
     var editedAt = ""
     var changedAfterPrint = false
     var held = false
+    /// أسماء الأصناف اللي عملت الحجز (1.0.76+). فاضية لو الحجز مش بسبب صنف غير مكود
+    var heldItems: [String] = []
     /// فاتورة ملغية على الكمبيوتر (1.0.76+): مالهاش طباعة
     var cancelled = false
-    /// فيها صنف غير مشفّر (مبيعات غير مشفّرة): بتتميز بعلامة في اليوم
-    var uncoded = false
 
     var id: Int { number }
 
@@ -122,9 +122,12 @@ struct TodayInvoice: Identifiable {
         editedAt = jStr(json["edited_at"])
         changedAfterPrint = jBool(json["changed_after_print"])
         held = jBool(json["held"])
+        heldItems = jStrList(json["held_items"])
         cancelled = jBool(json["cancelled"])
-        uncoded = jUncoded(json)
     }
+
+    /// محتجز بسبب صنف غير مكود. الحجز لأي سبب تاني بيطلع «محتجز» عادي
+    var uncoded: Bool { held && !heldItems.isEmpty }
 
     /// «تم الطباعة · 18:22» أو «تم الطباعة» لو الوقت مش موجود
     var printedTag: String {
@@ -145,13 +148,20 @@ struct TodayProblem: Identifiable {
     var company = ""
     var reason = ""
     var time = ""
+    /// السيرفر بيقول نقدر نجرّب تاني، وبأي مسار (1.1.29+)
+    var canRetry = false
+    var retry = RetryTicket()
 
     init(json: [String: Any] = [:]) {
         file = jStr(json["file"])
         company = jStr(json["company"])
         reason = jStr(json["reason"])
         time = jStr(json["time"])
+        canRetry = jBool(json["can_retry"])
+        retry = RetryTicket(json: jObj(json["retry"]))
     }
+
+    var canRetryNow: Bool { canRetry && retry.isValid }
 }
 
 struct TodayUnknown: Identifiable {
@@ -501,8 +511,9 @@ extension ApiClient {
         InvoiceDetail(json: try await call("/api/invoice/\(number)"))
     }
 
-    func printInvoices(_ numbers: [Int], size: String) async throws -> PrintResult {
-        let body: [String: Any] = ["numbers": numbers, "size": size]
+    func printInvoices(_ numbers: [Int], size: String, confirm: Bool? = nil) async throws -> PrintResult {
+        var body: [String: Any] = ["numbers": numbers, "size": size]
+        if let confirm = confirm { body["confirm"] = confirm }
         let data = try await call("/api/invoices/print", method: "POST", body: body)
         return PrintResult(json: data)
     }
@@ -540,6 +551,13 @@ final class TodayStore: ObservableObject {
     @Published var printing = false
     @Published var result: PrintResult?
     @Published var printError: String?
+    /// بوابة «راجع قبل الطباعة» لما السيرفر يرد 409
+    @Published var review: ReviewGate?
+    /// حارس المراقبة من /api/watch/health
+    @Published var watch: WatchHealth?
+    @Published var retrying = ""
+    @Published var retryError: String?
+    @Published var retryNote: String?
 
     /// فاضي = النهاردة، وغير كده YYYY-MM-DD ليوم قديم اختاره من قايمة الأيام
     @Published var day = ""
@@ -577,6 +595,7 @@ final class TodayStore: ObservableObject {
             stale = nil
             lastGood = Date()
             state = .loaded
+            watch = try? await api.watchHealth()
             // المحدد بيتصفّى من اللي مش موجود خلاص
             let numbers = Set(fresh.invoices.map { $0.number })
             selected = selected.intersection(numbers)
@@ -743,18 +762,41 @@ final class TodayStore: ObservableObject {
         return picked.sorted()
     }
 
-    func printSelected(api: ApiClient) async {
+    /// إعادة محاولة ملف فشل: مسار لـ auto أو أكواد لـ fly
+    func retry(_ problem: TodayProblem, api: ApiClient) async {
+        guard problem.canRetryNow, retrying.isEmpty else { return }
+        retrying = problem.file
+        retryError = nil
+        retryNote = nil
+        do {
+            let outcome = try await api.retryFile(problem.retry)
+            retryNote = outcome.note
+            await load(api: api, quiet: true)
+        } catch let err as ApiError {
+            if err.isUnauthorized { session?.handleUnauthorized() }
+            retryError = err.message.isEmpty ? "مش قادر أجرّب الملف ده تاني." : err.message
+        } catch {
+            retryError = "مش قادر أجرّب الملف ده تاني."
+        }
+        retrying = ""
+    }
+
+    func printSelected(api: ApiClient, confirm: Bool? = false) async {
         let numbers = numbersToPrint()
         guard !numbers.isEmpty, !printing else { return }
         printing = true
         printError = nil
+        review = nil
         var didPrint = false
         do {
-            let outcome = try await api.printInvoices(numbers, size: size)
+            let outcome = try await api.printInvoices(numbers, size: size, confirm: confirm)
             result = outcome
             didPrint = outcome.printed > 0
         } catch let apiError as ApiError {
-            if apiError.code == "invoice_held" {
+            if apiError.code == "review_confirm" {
+                // بوابة المراجعة: بنعرض الأسباب وهو يقرر
+                review = ReviewGate(json: apiError.payload)
+            } else if apiError.code == "invoice_held" {
                 let partial = PrintResult(json: apiError.payload)
                 if partial.printed > 0 || !partial.numbers.isEmpty {
                     result = partial

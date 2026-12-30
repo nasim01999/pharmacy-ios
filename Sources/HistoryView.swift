@@ -9,10 +9,15 @@ struct HistoryView: View {
     @State private var noteKind: Banner.Kind = .info
     @State private var busyNumber: Int?
     @State private var menuItem: HistoryItem?
+    @State private var gate: ReviewGate?
+    @State private var gateItem: HistoryItem?
 
     var body: some View {
         ScrollView {
             LazyVStack(spacing: 10) {
+                if !session.allow.anyAllowed {
+                    Banner(kind: .warn, text: "مفيش أقسام مفعّلة على الجهاز ده غير السجل. كلّم اللي بيدير البرنامج.")
+                }
                 if let note = note {
                     Banner(kind: noteKind, text: note)
                 }
@@ -39,6 +44,12 @@ struct HistoryView: View {
         }
         .sheet(item: $preview) { file in
             PDFPreview(file: file)
+        }
+        .sheet(item: $gate) { gate in
+            ReviewGateView(gate: gate) {
+                guard let item = gateItem else { return }
+                Task { await printItem(item, confirm: true) }
+            }
         }
         .sheet(item: $menuItem) { item in
             MenuSheet(title: "فاتورة #\(item.number)", items: menuItems(for: item)) { picked in
@@ -186,15 +197,19 @@ struct HistoryView: View {
         busyNumber = nil
     }
 
-    private func printItem(_ item: HistoryItem) async {
+    private func printItem(_ item: HistoryItem, confirm: Bool? = false) async {
         guard let api = session.api else { return }
         busyNumber = item.number
         do {
-            let message = try await api.printInvoice(item.number, size: PrintPrefs.size)
+            let message = try await api.printInvoice(item.number, size: PrintPrefs.size, confirm: confirm)
             noteKind = .ok
             note = "فاتورة \(item.number): \(message)"
             Haptic.success()
             await load(quiet: true)
+        } catch let err as ApiError where err.code == "review_confirm" {
+            // بوابة المراجعة: بنعرض الأسباب وهو يقرر
+            gateItem = item
+            gate = ReviewGate(json: err.payload)
         } catch {
             noteKind = .bad
             note = session.message(for: error)

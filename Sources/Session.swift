@@ -28,6 +28,11 @@ final class Session: ObservableObject {
     @Published private(set) var lastCode = ""
     @Published var error: String?
 
+    // MARK: - الجهاز (سيرفر 1.1.29+)
+    /// الصلاحيات اللي السيرفر قال عليها. السجل متاح دايمًا.
+    @Published private(set) var allow = DeviceAllow()
+    @Published private(set) var deviceKey = ""
+
     enum ConnectError: Equatable {
         case none
         case network      // الكمبيوتر مردش
@@ -70,6 +75,55 @@ final class Session: ObservableObject {
     func forget(_ entry: SavedServer) {
         saved.removeAll { $0.base == entry.base }
         persist()
+    }
+
+    // MARK: - الجهاز
+
+    private static let deviceKeysKey = "pharmacy_device_keys"
+
+    private func savedDeviceKey(_ base: String) -> String {
+        let map = UserDefaults.standard.dictionary(forKey: Session.deviceKeysKey) as? [String: String]
+        return map?[base] ?? ""
+    }
+
+    private func rememberDeviceKey(_ key: String, base: String) {
+        var map = (UserDefaults.standard.dictionary(forKey: Session.deviceKeysKey) as? [String: String]) ?? [:]
+        map[base] = key
+        UserDefaults.standard.set(map, forKey: Session.deviceKeysKey)
+    }
+
+    private func forgetDeviceKey(_ base: String) {
+        var map = (UserDefaults.standard.dictionary(forKey: Session.deviceKeysKey) as? [String: String]) ?? [:]
+        map.removeValue(forKey: base)
+        UserDefaults.standard.set(map, forKey: Session.deviceKeysKey)
+        deviceKey = ""
+    }
+
+    /// تسجيل الجهاز: بيبعت المفتاح المحفوظ، وأول مرة أو لو المفتاح اتشال بيسجّل واحد جديد
+    @discardableResult
+    func registerDevice(_ client: ApiClient, base: String, fresh: Bool = false) async -> Bool {
+        let stored = fresh ? "" : savedDeviceKey(base)
+        do {
+            let reply = try await client.deviceHello(key: stored)
+            if !reply.key.isEmpty {
+                client.deviceKey = reply.key
+                deviceKey = reply.key
+                rememberDeviceKey(reply.key, base: base)
+            }
+            allow = reply.allow
+            return true
+        } catch let err as ApiError where err.code == "device_revoked" && !stored.isEmpty {
+            forgetDeviceKey(base)
+            return await registerDevice(client, base: base, fresh: true)
+        } catch {
+            return false
+        }
+    }
+
+    /// الصلاحيات الحالية من /api/device/me
+    func refreshAllow() async {
+        guard let api = api else { return }
+        if let fresh = try? await api.deviceMe() { allow = fresh }
     }
 
     // MARK: - الاتصال
@@ -169,9 +223,12 @@ final class Session: ObservableObject {
         }
 
         // 3) تمام: متصل
-        api = ApiClient(base: base, token: token)
+        let client = ApiClient(base: base, token: token)
+        api = client
         connected = true
         online = true
+        // 4) تسجيل الجهاز وصلاحياته
+        await registerDevice(client, base: base)
         Task { @MainActor in await self.loadItems(force: true) }
         error = nil
         errorKind = .none
@@ -208,6 +265,20 @@ final class Session: ObservableObject {
     /// بيحوّل الخطأ لنص عربي، ولو الكود بقى غلط بيرجّع المستخدم لشاشة الاتصال
     func message(for error: Error) -> String {
         guard let apiError = error as? ApiError else { return "حصل خطأ. جرّب تاني." }
+        // مفتاح الجهاز اتشال من الكمبيوتر: بنسجّل من جديد بدل ما نوقّف الشغل
+        if apiError.code == "device_revoked" {
+            if let api = api {
+                let base = api.base
+                Task { await self.registerDevice(api, base: base, fresh: true) }
+            }
+            return "الجهاز اتسجل من جديد على الكمبيوتر. جرّب تاني."
+        }
+        // قسم مش مسموح للجهاز ده
+        if apiError.code == "not_allowed" {
+            let box = jObj(apiError.payload["allow"])
+            if !box.isEmpty { allow = DeviceAllow(json: box) }
+            return apiError.message.isEmpty ? "القسم ده مش مسموح للجهاز ده." : apiError.message
+        }
         if apiError.isUnauthorized {
             connected = false
             self.api = nil
