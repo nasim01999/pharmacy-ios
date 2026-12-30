@@ -198,8 +198,6 @@ extension ApiClient {
         ReviewBoard(json: try await call("/api/review"))
     }
 
-    /// بيرجّع عدد اللي فاضل في المراجعة
-    @discardableResult
     /// شيل فشل قراءة أو رجّعه (1.1.34). الـ id هو الحاكم، والمسار بديل.
     @discardableResult
     func dismissFailure(id: String, path: String, dismissed: Bool) async throws -> [String: Any] {
@@ -220,6 +218,8 @@ extension ApiClient {
         return jArr(data["items"]).map { ArchivedFailure(json: $0) }
     }
 
+    /// بيرجّع عدد اللي فاضل في المراجعة
+    @discardableResult
     func reviewDone(_ number: Int) async throws -> Int {
         let data = try await call("/api/review/\(number)/done", method: "POST", body: [:])
         return jInt(data["count"])
