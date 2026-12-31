@@ -1045,8 +1045,8 @@ final class TodayStore: ObservableObject {
     }
 
     /// إعادة محاولة ملف فشل: مسار لـ auto أو أكواد لـ fly
-    func retry(_ problem: TodayProblem, api: ApiClient) async {
-        guard problem.canRetryNow, retrying.isEmpty else { return }
+    func retry(_ problem: TodayProblem, api: ApiClient?) async {
+        guard problem.canRetryNow, retrying.isEmpty, let api = api else { return }
         retrying = problem.file
         retryError = nil
         retryNote = nil

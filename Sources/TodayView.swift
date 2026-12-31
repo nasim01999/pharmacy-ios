@@ -354,6 +354,37 @@ struct TodayView: View {
         )
     }
 
+    /// شريط أحمر فوق القايمة: عدد الملفات اللي ماتحوّلتش وسبب أول واحد
+    private var failuresBar: some View {
+        Button {
+            Haptic.tap()
+            today.markFailuresSeen()
+            showFailures = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .bold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(today.newFailureCount) متحولتش")
+                        .font(.system(size: 13.5, weight: .heavy))
+                    Text(today.newFailureReason)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.forward")
+                    .font(.system(size: 11, weight: .bold))
+            }
+            .foregroundColor(.white)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Theme.bad)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+        .buttonStyle(.plain)
+    }
+
     /// مدخل أرشيف «فشل القراءة» من شاشة اليوم
     private var archiveRow: some View {
         Button {
