@@ -351,7 +351,7 @@ struct RowEditor: View {
                         .font(.system(size: 11, weight: .heavy))
                         .foregroundColor(Theme.muted)
                         .frame(width: 24, height: 22)
-                        .background(Color(hex: 0xF1F5F7))
+                        .background(Theme.soft)
                         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     TextField("اسم الصنف", text: $row.name)
                         .font(.system(size: 14.5, weight: .bold))

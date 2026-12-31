@@ -37,6 +37,7 @@ struct MemosView: View {
             .padding(.bottom, 26)
         }
         .background(Theme.bg.ignoresSafeArea())
+        .scrollDismissesKeyboard(.interactively)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
@@ -207,7 +208,7 @@ struct MemosView: View {
                         .foregroundColor(Theme.ink)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
-                        .background(Theme.soft)
+                        .background(Theme.lightButton)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                     .buttonStyle(.plain)
@@ -516,7 +517,7 @@ struct MemosView: View {
                 .foregroundColor(store.allSales ? .white : Theme.ink)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 7)
-                .background(store.allSales ? Theme.accent : Theme.soft)
+                .background(store.allSales ? Theme.accent : Theme.lightButton)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
             .buttonStyle(.plain)
@@ -533,7 +534,7 @@ struct MemosView: View {
                         .foregroundColor(Theme.ink)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Theme.soft)
+                        .background(Theme.lightButton)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -571,11 +572,16 @@ struct MemosView: View {
     }
 
     private var emptyState: some View {
-        EmptyCard(icon: "doc.text",
-                  title: store.query.isEmpty
-                        ? (store.flyDay.isEmpty ? "مفيش فواتير النهاردة"
-                                       : "مفيش مذكرات في \(Format.dayLabel(selectedKey))")
-                        : "مفيش فاتورة مذكرتها فيها «\(store.query)»")
+        EmptyCard(icon: "doc.text", title: emptyTitle)
+    }
+
+    private var emptyTitle: String {
+        if !store.query.isEmpty { return "مفيش فاتورة مذكرتها فيها «\(store.query)»" }
+        let day = store.flyDay.isEmpty ? "" : Format.dayLabel(selectedKey)
+        if day.isEmpty {
+            return store.allSales ? "مفيش بيعات النهاردة" : "مفيش فواتير النهاردة"
+        }
+        return store.allSales ? "مفيش بيعات في \(day)" : "مفيش مذكرات في \(day)"
     }
 
     // MARK: - التحميل

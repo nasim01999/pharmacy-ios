@@ -249,7 +249,7 @@ struct TodayView: View {
                         .foregroundColor(Theme.ink)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Theme.soft)
+                        .background(Theme.lightButton)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
                 .buttonStyle(.plain)
@@ -502,7 +502,7 @@ struct TodayView: View {
                                 .font(.system(size: 9, weight: .heavy))
                                 .foregroundColor(Theme.muted)
                                 .frame(width: 18, height: 18)
-                                .background(Theme.soft)
+                                .background(Theme.lightButton)
                                 .clipShape(Circle())
                         }
                         .buttonStyle(.plain)
@@ -642,7 +642,7 @@ struct TodayView: View {
                         .foregroundColor(Theme.ink)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
-                        .background(Theme.soft)
+                        .background(Theme.lightButton)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                     }
                     .buttonStyle(.plain)

@@ -641,6 +641,7 @@ final class TodayStore: ObservableObject {
     @Published var review: ReviewGate?
     /// حارس المراقبة من /api/watch/health
     @Published var watch: WatchHealth?
+    private var watchLoadedAt: Date?
     @Published var retrying = ""
     @Published var retryError: String?
     @Published var retryNote: String?
@@ -818,7 +819,13 @@ final class TodayStore: ObservableObject {
             stale = nil
             lastGood = Date()
             state = .loaded
-            watch = try? await api.watchHealth()
+            // حارس المراقبة بيتقرا مرة في الدقيقة، مش مع كل تحديث عشري
+            if watch == nil || Date().timeIntervalSince(watchLoadedAt ?? .distantPast) > 60 {
+                if let health = try? await api.watchHealth() {
+                    watch = health
+                    watchLoadedAt = Date()
+                }
+            }
             // المحدد بيتصفّى من اللي مش موجود خلاص
             let numbers = Set(fresh.invoices.map { $0.number })
             selected = selected.intersection(numbers)

@@ -34,6 +34,8 @@ struct PrimaryButtonStyle: ButtonStyle {
     var textColor: Color = .white
     var height: CGFloat = 50
 
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 16, weight: .bold))
@@ -42,11 +44,14 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(height: height)
             .background(configuration.isPressed ? color.opacity(0.82) : color)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
 struct SoftButtonStyle: ButtonStyle {
     var height: CGFloat = 50
+
+    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
@@ -54,8 +59,9 @@ struct SoftButtonStyle: ButtonStyle {
             .foregroundColor(Theme.ink)
             .frame(maxWidth: .infinity)
             .frame(height: height)
-            .background(configuration.isPressed ? Theme.line : Theme.soft)
+            .background(configuration.isPressed ? Theme.lightButtonPressed : Theme.lightButton)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .opacity(isEnabled ? 1 : 0.45)
     }
 }
 
@@ -207,7 +213,7 @@ struct NumberBadge: View {
             .foregroundColor(Theme.ink)
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
-            .background(Color(hex: 0xEEF4F4))
+            .background(Theme.soft)
             .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
     }
 }

@@ -94,8 +94,18 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 SectionLabel(text: "عن التطبيق")
                 row(title: "الإصدار", value: appVersion, ltr: true)
+                row(title: "الأقسام المسموحة", value: allowedSections)
             }
         }
+    }
+
+    /// الأقسام اللي الكمبيوتر سامح بيها للجهاز ده (السجل دايمًا)
+    private var allowedSections: String {
+        var parts: [String] = []
+        if session.allow.today { parts.append("اليوم") }
+        if session.allow.invoices { parts.append("فواتير") }
+        parts.append("السجل")
+        return parts.joined(separator: " · ")
     }
 
     private func row(title: String, value: String, ltr: Bool = false) -> some View {
