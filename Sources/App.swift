@@ -33,6 +33,11 @@ struct RootView: View {
     @EnvironmentObject var session: Session
     @Environment(\.scenePhase) private var scenePhase
 
+    /// بيتغيّر لما التطبيق يروح أو يرجع، أو لما الاتصال يقوم، فالنبضة بتبدأ من أول وجديد
+    private var heartbeatKey: String {
+        "\(scenePhase == .active)-\(session.connected)"
+    }
+
     var body: some View {
         ZStack {
             Theme.bg.ignoresSafeArea()
@@ -44,6 +49,14 @@ struct RootView: View {
         }
         .task {
             await session.bootstrap()
+        }
+        // نبضة كل ٢٥ ثانية طول ما التطبيق في المقدمة، وأول ما يرجع لها
+        .task(id: heartbeatKey) {
+            guard session.connected, scenePhase == .active else { return }
+            while !Task.isCancelled {
+                await session.beat()
+                try? await Task.sleep(nanoseconds: 25_000_000_000)
+            }
         }
         .onChange(of: scenePhase) { phase in
             // رجع للتطبيق: نحدّث أصناف الاقتراحات (لو عدّى وقت كفاية)

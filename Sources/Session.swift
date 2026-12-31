@@ -147,6 +147,12 @@ final class Session: ObservableObject {
         itemsLoadedAt = Date()
     }
 
+    /// نبضة قصيرة للكمبيوتر: بتخلي الجهاز يبان متصل في نافذة الأجهزة
+    func beat() async {
+        guard let api = api else { return }
+        await api.beat()
+    }
+
     /// نقطة الاتصال اللي فوق في شاشة اليوم: نعم لو الكمبيوتر رد
     @Published var online: Bool?
 

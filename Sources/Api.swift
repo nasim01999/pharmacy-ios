@@ -177,6 +177,12 @@ extension ApiClient {
         ServerInfo(json: try await call("/api/ping", authorized: false))
     }
 
+    /// نبضة الجهاز (1.1.45): بينج بالتوكن ومفتاح الجهاز، عشان الكمبيوتر يشوف الموبايل متصل.
+    /// الفشل بيتبلع، واللي بعده بيجرّب في النبضة الجاية.
+    func beat() async {
+        _ = try? await call("/api/ping", authorized: true)
+    }
+
     /// بينج سريع لنقطة الاتصال اللي فوق: مهلة قصيرة عشان ماتعلّقش الشاشة
     func quickPing(timeout: TimeInterval = 4) async -> Bool {
         let probe = ApiClient(base: base, token: token, requestTimeout: timeout, resourceTimeout: timeout + 2)
