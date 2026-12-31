@@ -130,9 +130,11 @@ struct HistoryView: View {
                             Tag(text: "الموافقة " + approvalHint(approval.daysLeft),
                                 color: Theme.warn, icon: "clock")
                         }
-                        Text("\(Format.money(item.total)) ج")
-                            .font(.system(size: 14.5, weight: .heavy))
-                            .foregroundColor(Theme.accent)
+                        if item.hasTotal {
+                            Text("\(Format.money(item.total)) ج")
+                                .font(.system(size: 14.5, weight: .heavy))
+                                .foregroundColor(Theme.accent)
+                        }
                         if busyNumber == item.number {
                             ProgressView()
                         } else {

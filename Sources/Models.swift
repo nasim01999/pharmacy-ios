@@ -303,6 +303,8 @@ struct HistoryItem: Identifiable, Equatable {
     var date = ""
     var time = ""
     var total: Double = 0
+    /// هل السيرفر بعت الإجمالي؟ لو الحقل غايب مانعرضش «0 ج»
+    var hasTotal = false
     var exists = false
     var printed = false
     var printedAt = ""
@@ -316,6 +318,7 @@ struct HistoryItem: Identifiable, Equatable {
         date = jStr(json["date"])
         time = jStr(json["time"])
         total = jDbl(json["total"])
+        hasTotal = json["total"] != nil
         exists = jBool(json["exists"])
         printedAt = jStr(json["printed_at"])
         printed = jBool(json["printed"]) || !printedAt.isEmpty

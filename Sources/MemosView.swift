@@ -108,6 +108,12 @@ struct MemosView: View {
                 await load()
             }
         }
+        // رجع للتاب: بنحدّث المذكرات بس (العملاء والأيام ليهم كاش دقيقتين)،
+        // عشان تحويل اتعمل على الكمبيوتر يبان من غير سحب
+        .onAppear {
+            guard store.listState != .idle, let api = session.api else { return }
+            Task { await store.loadMemos(api: api, quiet: true) }
+        }
         .onChange(of: search) { value in
             debounce?.cancel()
             debounce = Task {

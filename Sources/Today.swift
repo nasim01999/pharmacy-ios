@@ -642,6 +642,7 @@ final class TodayStore: ObservableObject {
     /// حارس المراقبة من /api/watch/health
     @Published var watch: WatchHealth?
     private var watchLoadedAt: Date?
+    private var archiveLoadedAt: Date?
     @Published var retrying = ""
     @Published var retryError: String?
     @Published var retryNote: String?
@@ -652,6 +653,7 @@ final class TodayStore: ObservableObject {
 
     init() {
         loadArchive()
+        loadSeen()
     }
 
     private func loadArchive() {
@@ -746,9 +748,56 @@ final class TodayStore: ObservableObject {
     /// قايمة المشالين من الكمبيوتر، وبتتحفظ ككاش للعرض من غير شبكة
     func loadArchive(api: ApiClient?) async {
         guard let api = api else { return }
+        // بنعلّم إننا حاولنا، عشان سيرفر قديم مابيرجعش نطلب كل عشر ثواني
+        archiveLoadedAt = Date()
         guard let list = try? await api.dismissedFailures() else { return }
         archived = list
         saveArchive()
+    }
+
+    /// معرّفات الفشل اللي ظهرت قبل كده، عشان الشريط يبان للسطور الجديدة بس
+    @Published private(set) var seenFailures: Set<String> = []
+    private static let seenKey = "pharmacy_seen_failures"
+
+    private func loadSeen() {
+        seenFailures = Set(UserDefaults.standard.stringArray(forKey: TodayStore.seenKey) ?? [])
+    }
+
+    private func saveSeen() {
+        var list = Array(seenFailures)
+        if list.count > 300 { list = Array(list.suffix(300)); seenFailures = Set(list) }
+        UserDefaults.standard.set(list, forKey: TodayStore.seenKey)
+    }
+
+    /// الفشل الجديد اللي لسه ماشافهوش
+    var newProblems: [TodayProblem] {
+        visibleProblems.filter { !seenFailures.contains($0.id) }
+    }
+
+    var newUnknown: [TodayUnknown] {
+        visibleUnknown.filter { !seenFailures.contains($0.id) }
+    }
+
+    var newFailureCount: Int { newProblems.count + newUnknown.count }
+
+    /// سبب أول سطر جديد، زي ما السيرفر بيقوله
+    var newFailureReason: String {
+        if let problem = newProblems.first, !problem.reason.isEmpty { return problem.reason }
+        if let problem = newProblems.first, !problem.file.isEmpty { return problem.file }
+        if let file = newUnknown.first, !file.file.isEmpty { return file.file }
+        return "ملفات محتاجة مراجعة"
+    }
+
+    /// اتفرّج على الشريط: بنعلّم السطور دي إنها اتشافت
+    func markFailuresSeen() {
+        for problem in newProblems { seenFailures.insert(problem.id) }
+        for file in newUnknown { seenFailures.insert(file.id) }
+        saveSeen()
+    }
+
+    /// كل اللي في شاشة «فشل القراءة»: السطور الفاشلة دلوقتي + المحفوظة
+    var failureTotal: Int {
+        visibleProblems.count + visibleUnknown.count + archived.count
     }
 
     /// عدد المشال: من عدادات الكمبيوتر، وإلا من القايمة المحفوظة
@@ -819,6 +868,9 @@ final class TodayStore: ObservableObject {
             stale = nil
             lastGood = Date()
             state = .loaded
+            // قايمة المشالين مرة واحدة في الجلسة، عشان مدخل «فشل القراءة»
+            // يبان حتى لو الكمبيوتر مابيبعتش عدادات الشيل
+            if archiveLoadedAt == nil { await loadArchive(api: api) }
             // حارس المراقبة بيتقرا مرة في الدقيقة، مش مع كل تحديث عشري
             if watch == nil || Date().timeIntervalSince(watchLoadedAt ?? .distantPast) > 60 {
                 if let health = try? await api.watchHealth() {

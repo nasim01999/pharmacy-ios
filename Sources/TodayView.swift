@@ -21,6 +21,7 @@ struct TodayView: View {
                 if let message = today.printError {
                     Banner(kind: .bad, text: message)
                 }
+                if today.isToday && today.newFailureCount > 0 { failuresBar }
                 content
             }
             .padding(.horizontal, 14)
@@ -182,9 +183,7 @@ struct TodayView: View {
         if let data = today.data {
             summaryCard(data)
             if today.isToday && data.hasWatch && !data.watch.on { watchCard(data) }
-            if today.isToday && !today.visibleProblems.isEmpty { problemsCard(today.visibleProblems) }
-            if today.isToday && today.dismissedCount > 0 { archiveRow }
-            if today.isToday && !today.visibleUnknown.isEmpty { unknownCard(today.visibleUnknown) }
+            if today.isToday && today.failureTotal > 0 { archiveRow }
             if today.isToday && data.reviewCount > 0 { reviewCard(data) }
             if data.invoices.isEmpty {
                 EmptyCard(icon: "sun.haze",
@@ -355,88 +354,6 @@ struct TodayView: View {
         )
     }
 
-    private func problemsCard(_ problems: [TodayProblem]) -> some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(Theme.warn)
-                    Text("ملفات ماتحوّلتش (\(problems.count))")
-                        .font(.system(size: 13.5, weight: .heavy))
-                        .foregroundColor(Theme.warn)
-                    Spacer(minLength: 0)
-                }
-                ForEach(problems) { problem in
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(problem.file)
-                            .font(.system(size: 12.5, weight: .bold))
-                            .foregroundColor(Theme.ink)
-                            .lineLimit(2)
-                        if !problem.company.isEmpty {
-                            Text(problem.company)
-                                .font(.system(size: 11))
-                                .foregroundColor(Theme.muted)
-                        }
-                        if !problem.reason.isEmpty {
-                            Text(problem.reason)
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .foregroundColor(Theme.bad)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if !problem.time.isEmpty {
-                            Text(Format.shortTime(problem.time))
-                                .font(.system(size: 10.5))
-                                .foregroundColor(Theme.muted)
-                        }
-                        if problem.canRetryNow {
-                            Button {
-                                Haptic.tap()
-                                Task {
-                                    guard let api = session.api else { return }
-                                    await today.retry(problem, api: api)
-                                }
-                            } label: {
-                                HStack(spacing: 6) {
-                                    if today.retrying == problem.file {
-                                        ProgressView()
-                                            .progressViewStyle(CircularProgressViewStyle(tint: Theme.ink))
-                                    } else {
-                                        Image(systemName: "arrow.clockwise")
-                                            .font(.system(size: 12, weight: .bold))
-                                    }
-                                    Text(today.retrying == problem.file ? "بيجرّب..." : "جرّب تاني")
-                                }
-                            }
-                            .buttonStyle(SoftButtonStyle())
-                            .disabled(!today.retrying.isEmpty)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(9)
-                    .padding(.trailing, 20)
-                    .background(Theme.warnBG)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(alignment: .topTrailing) {
-                        Button {
-                            Haptic.tap()
-                            Task { await today.archive(problem, api: session.api) }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .heavy))
-                                .foregroundColor(Theme.muted)
-                                .frame(width: 18, height: 18)
-                                .background(Theme.card)
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .padding(4)
-                    }
-                }
-            }
-        }
-    }
-
     /// مدخل أرشيف «فشل القراءة» من شاشة اليوم
     private var archiveRow: some View {
         Button {
@@ -447,7 +364,7 @@ struct TodayView: View {
                 Image(systemName: "archivebox")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(Theme.muted)
-                Text("فشل القراءة المحفوظة (\(today.dismissedCount))")
+                Text("فشل القراءة (\(today.failureTotal))")
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundColor(Theme.ink)
                 Spacer(minLength: 0)
@@ -465,52 +382,6 @@ struct TodayView: View {
             )
         }
         .buttonStyle(.plain)
-    }
-
-    private func unknownCard(_ files: [TodayUnknown]) -> some View {
-        Card {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "questionmark.folder.fill")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(Theme.muted)
-                    Text("ملفات مش معروفة (\(files.count))")
-                        .font(.system(size: 13.5, weight: .heavy))
-                        .foregroundColor(Theme.ink)
-                    Spacer(minLength: 0)
-                }
-                Text("البرنامج شاف الملفات دي في المجلد بس مش عارف يتحوّلها.")
-                    .font(.system(size: 11.5))
-                    .foregroundColor(Theme.muted)
-                ForEach(files) { file in
-                    HStack(spacing: 8) {
-                        Text(file.file)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(Theme.ink)
-                            .lineLimit(2)
-                        Spacer(minLength: 4)
-                        if !file.time.isEmpty {
-                            Text(Format.shortTime(file.time))
-                                .font(.system(size: 10.5))
-                                .foregroundColor(Theme.muted)
-                        }
-                        Button {
-                            Haptic.tap()
-                            Task { await today.archiveUnknown(file, api: session.api) }
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 9, weight: .heavy))
-                                .foregroundColor(Theme.muted)
-                                .frame(width: 18, height: 18)
-                                .background(Theme.lightButton)
-                                .clipShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    .padding(.vertical, 2)
-                }
-            }
-        }
     }
 
     private func reviewCard(_ data: TodayData) -> some View {
